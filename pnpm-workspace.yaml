@@ -1,0 +1,11 @@
+packages: []
+allowBuilds:
+  esbuild: false
+  dprint: false
+  unrs-resolver: false
+  "@journeyapps/wa-sqlite": false
+overrides:
+  effect: 4.1.1
+  vitest@5.0.0>happy-dom: 20.13.2
+patchedDependencies:
+  "@vitest/coverage-v8@5.0.0": patches/@vitest__coverage-v8@5.0.0.patch
