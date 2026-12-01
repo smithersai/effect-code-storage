@@ -17,8 +17,21 @@ test("a real git clone then fetch negotiates gzip after 100 commits through a sc
   const repository = join(root, "remote")
   const guest = join(root, "guest")
   const git = async (cwd: string, ...args: Array<string>) =>
-    (await execute("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], { cwd })).stdout
-      .trim()
+    (await execute(
+      "git",
+      [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        ...args
+      ],
+      { cwd }
+    )).stdout.trim()
   const requests: Array<{ encoding: string | undefined; status: number }> = []
   const failures: Array<unknown> = []
   const server = createServer(async (req, res) => {
@@ -96,6 +109,6 @@ test("a real git clone then fetch negotiates gzip after 100 commits through a sc
   } finally {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
-    await rm(root, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
 })
