@@ -70,7 +70,8 @@ export const uninstalledSafety = {
     // because esquery's `>` is a child combinator: in `(layers =
     // Ns.layerNoop())` the member expression is the AssignmentPattern's
     // grandchild, and one selector cannot span both depths.
-    selector: "AssignmentPattern > MemberExpression[property.name=/^(layerNoop|makeNoop|layerUnclassified|layerUnbounded)$/]",
+    selector:
+      "AssignmentPattern > MemberExpression[property.name=/^(layerNoop|makeNoop|layerUnclassified|layerUnbounded)$/]",
     message: noOpDefault
   }, {
     // `(layers = Ns.layerNoop())`.

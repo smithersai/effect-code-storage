@@ -22,7 +22,22 @@ try {
   const workspace = "packages: []\n"
   writeFileSync(join(consumer, "pnpm-workspace.yaml"), workspace)
   run("pnpm", ["install", "--ignore-scripts", "--no-frozen-lockfile"], consumer)
-  const checks = "const {GitRemote} = await load(\"@smthrs/effect-code-storage\"); if (typeof GitRemote.head !== \"function\" || GitRemote.head(\"https://example.com/repo\") === undefined) throw Error(\"Invalid Code Storage package exports\")"
+  const checks = [
+    "const fs = await load(\"node:fs\");",
+    "const path = await load(\"node:path\");",
+    "const pkg = \"@smthrs/effect-code-storage\";",
+    "const dir = path.join(process.cwd(), \"node_modules\", pkg);",
+    "const raw = fs.readFileSync(path.join(dir, \"package.json\"), \"utf8\");",
+    "if (raw.includes(\"workspace:\")) throw Error(`Unresolved workspace protocol in ${pkg}`);",
+    "const manifest = JSON.parse(raw);",
+    "const rootExport = manifest.exports?.[\".\"];",
+    "if (!rootExport?.import?.types || !rootExport?.require?.types) throw Error(`Missing per-format types in ${pkg}`);",
+    "for (const rel of [rootExport.import.types, rootExport.import.default, rootExport.require.types, rootExport.require.default]) {",
+    "  if (!fs.existsSync(path.join(dir, rel))) throw Error(`Missing packed artifact ${pkg}/${rel}`);",
+    "}",
+    "const {GitRemote} = await load(pkg);",
+    "if (typeof GitRemote.head !== \"function\" || GitRemote.head(\"https://example.com/repo\") === undefined) throw Error(\"Invalid Code Storage package exports\")"
+  ].join(" ")
   for (const mode of ["module", "commonjs"]) {
     const load = mode === "module" ? "(s) => import(s)" : "(s) => require(s)"
     run(process.execPath, ["--input-type=" + mode, "-e", "const load = " + load + "; (async () => {" + checks + "})().catch(e => { console.error(e); process.exitCode = 1 })"], consumer)

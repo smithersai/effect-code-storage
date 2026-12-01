@@ -781,6 +781,27 @@ describe("gitRemote", () => {
     }
   )
 
+  test("strips trailing slashes on apiUrl before appending /api/repos", async () => {
+    const requested: Array<string> = []
+    const fetch: typeof globalThis.fetch = async (input) => {
+      requested.push(String(input instanceof Request ? input.url : input))
+      return Response.json({ repo_name: "github/o/r" }, { status: 201 })
+    }
+    const created = await Effect.runPromise(
+      CodeStorage.CodeStorage.use((client) => client.createRepo({ name: "github/o/r" })).pipe(
+        Effect.provide(
+          CodeStorage.CodeStorage.layer({
+            org: ORG,
+            key: Redacted.make(pem),
+            apiUrl: "https://api.staging.internal///"
+          }).pipe(Layer.provide(httpClient(fetch)))
+        )
+      )
+    )
+    expect(created).toEqual({ name: "github/o/r", created: true })
+    expect(requested).toEqual(["https://api.staging.internal/api/repos"])
+  })
+
   test.each(["", ".", "..", "a/../b", "a/./b", "a//b", "/a", "a/", "\ud800"])(
     "a malformed repository name %j is a defect that carries no part of the name, and signs nothing",
     async (repo) => {
