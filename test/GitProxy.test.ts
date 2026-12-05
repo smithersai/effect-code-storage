@@ -676,3 +676,44 @@ test("uploadPack reports bounded per-stage observations before body reads and ig
   )
   expect(throwing.status).toBe(200)
 })
+
+test.each(["@", "\ud800", "feat/\udfff"])(
+  "scoped proxy refuses forbidden single-@ and unpaired-surrogate branch names (%j) before upstream",
+  async (branch) => {
+    const result = await proxy(
+      new Request(`${GUEST}/info/refs?service=git-upload-pack`),
+      () => listing(),
+      UPSTREAM,
+      branch
+    )
+    expect(result.response.status).toBe(403)
+    expect(result.seen).toEqual([])
+  }
+)
+
+test("concurrent scoped and unscoped proxy requests stay isolated across responses and observations", async () => {
+  const observations: Array<GitProxy.Observation> = []
+  const runOne = async (url: string, branch?: string) => {
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init)
+      if (req.headers.get("git-protocol") === "version=2") return listing()
+      return new Response("001e# service=git-upload-pack\n0000", { status: 200 })
+    }
+    const res = await Effect.runPromise(
+      GitProxy.uploadPack(HttpServerRequest.fromWeb(new Request(url)), UPSTREAM, branch, {
+        onResponse: (obs) => observations.push(obs)
+      }).pipe(Effect.provide(httpClient(fetch)))
+    )
+    return { status: res.status, text: await HttpServerResponse.toWeb(res).text() }
+  }
+  const [scopedRes, unscopedRes, refusedRes] = await Promise.all([
+    runOne(`${GUEST}/info/refs?service=git-upload-pack`, "conversation"),
+    runOne(`${GUEST}/info/refs?service=git-upload-pack`),
+    runOne(`${GUEST}/info/refs?service=git-receive-pack`)
+  ])
+  expect(scopedRes.status).toBe(200)
+  expect(scopedRes.text).toContain("refs/heads/conversation")
+  expect(unscopedRes.status).toBe(200)
+  expect(refusedRes.status).toBe(403)
+  expect(observations).toHaveLength(3)
+})

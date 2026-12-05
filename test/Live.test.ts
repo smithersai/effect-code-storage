@@ -68,8 +68,12 @@ describe("live", () => {
         }
       })
       const result = await Effect.runPromise(program.pipe(
-        Effect.provide(Layer.provideMerge(CodeStorage.CodeStorage.layerConfig, FetchHttpClient.layer)),
-        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv()))
+        Effect.provide(
+          Layer.provide(
+            Layer.provideMerge(CodeStorage.CodeStorage.layerConfig, FetchHttpClient.layer),
+            ConfigProvider.layer(ConfigProvider.fromEnv())
+          )
+        )
       ))
       expect(result.sha).toBe(result.head.sha)
       expect(result.paths).toContain("README.md")

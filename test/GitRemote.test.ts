@@ -369,8 +369,19 @@ describe("GitRemote.ref", () => {
   })
 
   test("reading an answer costs time linear in its refs, however finely the network cuts it", async () => {
-    const refs = (n: number) =>
-      encoder.encode(listed(...Array.from({ length: n }, (_, index) => `${SHA} refs/pull/${index}/head\n`)))
+    const encoded = new Map<number, Uint8Array>()
+    const refs = (n: number) => {
+      let cached = encoded.get(n)
+      if (!cached) {
+        cached = encoder.encode(listed(...Array.from({ length: n }, (_, index) => `${SHA} refs/pull/${index}/head\n`)))
+        encoded.set(n, cached)
+      }
+      return cached
+    }
+    // Pre-build both fixture buffers outside the timed section so growth measures GitRemote.ref
+    // streaming/parsing rather than test fixture allocation and spread overhead.
+    refs(3_000)
+    refs(12_000)
     const lookup = async (n: number) => {
       const body = refs(n)
       const result = await readRef(() => answer(trickle(body, false, 1024)), "main").run

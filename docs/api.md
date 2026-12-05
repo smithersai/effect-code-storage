@@ -65,10 +65,11 @@ interface Client {
   another page.
 - `readFile` reads one file's bytes, up to `maxBytes`.
 - `streamFile` returns `{ stream, blobSha }` without buffering or a preview cap.
-  Its Effect stream consumes chunks on demand, counts consumed bytes and fails
-  with `CodeStorageError` code `transport` if the body breaks off. The consumer
-  owns its byte budget and cancellation; stopping the stream cancels the body.
-  See [stream an original file](guides/stream-file.md).
+  Its Effect stream consumes chunks on demand, counts consumed bytes under
+  `operation: "readFile"`, and fails with `CodeStorageError`
+  (`operation: "readFile"`, `code: "transport"`) if the body breaks off. The
+  consumer owns its byte budget and cancellation; stopping the stream cancels
+  the body. See [stream an original file](guides/stream-file.md).
 - `listCommits` lists one page of commits, newest first.
 - `listBranches` lists one page of branches, each with its head commit.
 - `gitRemote` signs a five-minute `git:read` token for `repo` and returns
@@ -139,7 +140,10 @@ interface CreatedRepo {
   readonly created: boolean
 }
 
+type RefNamespace = "default" | "ephemeral"
+
 interface ListFilesOptions {
+  readonly namespace?: RefNamespace | undefined
   readonly ref?: string | undefined
   readonly path?: string | undefined
   readonly recursive?: boolean | undefined
@@ -160,6 +164,7 @@ interface FilesPage {
 }
 
 interface ReadFileOptions {
+  readonly namespace?: RefNamespace | undefined
   readonly path: string
   readonly ref?: string | undefined
   readonly maxBytes: number
@@ -170,6 +175,7 @@ interface FileContents {
 }
 
 interface ListCommitsOptions {
+  readonly namespace?: RefNamespace | undefined
   readonly ref?: string | undefined
   readonly path?: string | undefined
   readonly cursor?: string | undefined
@@ -193,6 +199,9 @@ interface ListRefsOptions {
   readonly cursor?: string | undefined
   readonly limit?: number | undefined
 }
+interface ListBranchesOptions extends ListRefsOptions {
+  readonly namespace?: RefNamespace | undefined
+}
 interface Branch {
   readonly name: string
   readonly sha: string
@@ -211,6 +220,17 @@ interface TagsPage {
   readonly tags: ReadonlyArray<Tag>
   readonly nextCursor: string | undefined
   readonly bytesRead: number
+}
+interface CreateBranchOptions {
+  readonly namespace?: RefNamespace | undefined
+  readonly fromNamespace?: RefNamespace | undefined
+  readonly branch: string
+  readonly from: string
+  readonly force?: boolean | undefined
+}
+interface CreatedBranch {
+  readonly branch: string
+  readonly sha: string | undefined
 }
 ```
 
@@ -240,6 +260,10 @@ class CodeStorageError extends Schema.TaggedError<CodeStorageError>()("@smthrs/e
   size?: number,
   unknownCode?: string
 })
+class CodeStorageInvalidRepository extends Schema.TaggedError<CodeStorageInvalidRepository>()(
+  "@smthrs/effect-code-storage/CodeStorageInvalidRepository",
+  {}
+)
 const isTransient: (error: CodeStorageError) => boolean
 ```
 

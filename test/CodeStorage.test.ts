@@ -895,3 +895,74 @@ describe("confirmed safety regressions", () => {
     }
   )
 })
+
+describe("streamFile and concurrent isolation", () => {
+  test("streamFile stops pulling on consumer cancellation, meters only consumed chunks, and maps mid-stream errors to transport", async () => {
+    const h = harness()
+    let pulls = 0
+    let canceled = false
+    const chunked = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++
+        if (pulls === 1) controller.enqueue(new TextEncoder().encode("first"))
+        else if (pulls === 2) controller.enqueue(new TextEncoder().encode("second"))
+        else controller.close()
+      },
+      cancel() {
+        canceled = true
+      }
+    })
+    h.faults.push(new Response(chunked, { status: 200, headers: { "x-blob-sha": "abc123" } }))
+
+    const firstOnly = await h.run((client) =>
+      Effect.gen(function*() {
+        const { blobSha, stream } = yield* client.streamFile("github/o/r", { path: "big.bin" })
+        const taken = yield* Stream.runCollect(Stream.take(stream, 1))
+        return { blobSha, chunks: [...taken] }
+      })
+    )
+    expect(firstOnly.blobSha).toBe("abc123")
+    expect(new TextDecoder().decode(firstOnly.chunks[0]!)).toBe("first")
+    expect(canceled).toBe(true)
+    expect(h.count(CodeStorage.bytesRead, { operation: "readFile" })).toBe(5)
+
+    // Mid-stream failure maps to CodeStorageError(operation: "readFile", code: "transport", status: 200).
+    h.faults.push(new Response(brokenBody("partial"), { status: 200 }))
+    const broken = await h.fail((client) =>
+      Effect.gen(function*() {
+        const { stream } = yield* client.streamFile("github/o/r", { path: "broken.bin" })
+        yield* Stream.runDrain(stream)
+      })
+    )
+    expect(broken).toMatchObject({ operation: "readFile", code: "transport", status: 200 })
+  })
+
+  test("concurrent requests across distinct repositories sign isolated per-repo tokens with exact scopes", async () => {
+    const h = harness()
+    await h.run((client) =>
+      Effect.all(
+        [
+          client.createRepo({ name: "github/o/repo-a" }),
+          client.createRepo({ name: "github/o/repo-b" }),
+          client.createRepo({ name: "github/o/repo-c" })
+        ],
+        { concurrency: "unbounded" }
+      )
+    )
+    await h.run((client) =>
+      Effect.all(
+        [
+          client.listFiles("github/o/repo-a"),
+          client.pullUpstream("github/o/repo-b"),
+          client.deleteRepo("github/o/repo-c")
+        ],
+        { concurrency: "unbounded" }
+      )
+    )
+    const calls = h.seen.slice(3)
+    const byRepo = new Map(calls.map((entry) => [entry.claims!.repo, entry.claims!.scopes]))
+    expect(byRepo.get("github/o/repo-a")).toEqual(["git:read"])
+    expect(byRepo.get("github/o/repo-b")).toEqual(["git:write"])
+    expect(byRepo.get("github/o/repo-c")).toEqual(["repo:write"])
+  })
+})

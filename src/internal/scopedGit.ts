@@ -17,13 +17,19 @@ export const packet = (line: string): string => (encoder.encode(line).length + 4
  * @private
  * @since 0.2.0
  */
-export const validBranch = (branch: string): boolean =>
-  branch.length > 0 && branch.length <= 255 &&
-  // eslint-disable-next-line no-control-regex -- Git ref syntax explicitly excludes ASCII controls.
-  !/[\x00-\x20\x7f~^:?*[\\]/.test(branch) &&
-  !branch.includes("..") && !branch.includes("@{") && !branch.includes("//") &&
-  !branch.startsWith("-") && !branch.startsWith("/") && !branch.endsWith("/") && !branch.endsWith(".") &&
-  branch.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"))
+export const validBranch = (branch: string): boolean => {
+  try {
+    encodeURIComponent(branch)
+  } catch {
+    return false
+  }
+  return branch.length > 0 && branch.length <= 255 && branch !== "@" &&
+    // eslint-disable-next-line no-control-regex -- Git ref syntax explicitly excludes ASCII controls.
+    !/[\x00-\x20\x7f~^:?*[\\]/.test(branch) &&
+    !branch.includes("..") && !branch.includes("@{") && !branch.includes("//") &&
+    !branch.startsWith("-") && !branch.startsWith("/") && !branch.endsWith("/") && !branch.endsWith(".") &&
+    branch.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"))
+}
 
 /** Validates every byte; strips haves so arbitrary private object IDs cannot become an ACK oracle.
  * @private

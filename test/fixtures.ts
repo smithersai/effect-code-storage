@@ -243,20 +243,24 @@ export const longBody = (size: number, chunkBytes = 64 * 1024) => {
 
 /**
  * How much longer `run(4 * n)` takes than `run(n)`: about 4 when its cost is linear in `n`, about 16 when it is
- * quadratic. Each size runs three times after a warm-up and keeps its fastest, so a pause can't pass for growth.
+ * quadratic. Both sizes warm up first, then interleave three timed rounds and keep each size's fastest so a transient
+ * CPU pause or GC spike can't pass for super-linear growth.
  */
 export const growth = async (run: (n: number) => Promise<unknown>, n: number): Promise<number> => {
-  const fastest = async (size: number) => {
-    let best = Number.POSITIVE_INFINITY
-    for (let round = 0; round < 3; round++) {
-      const start = performance.now()
-      await run(size)
-      best = Math.min(best, performance.now() - start)
-    }
-    return best
+  const time = async (size: number) => {
+    const start = performance.now()
+    await run(size)
+    return performance.now() - start
   }
   await run(n)
-  return (await fastest(4 * n)) / (await fastest(n))
+  await run(4 * n)
+  let bestLarge = Number.POSITIVE_INFINITY
+  let bestSmall = Number.POSITIVE_INFINITY
+  for (let round = 0; round < 3; round++) {
+    bestLarge = Math.min(bestLarge, await time(4 * n))
+    bestSmall = Math.min(bestSmall, await time(n))
+  }
+  return bestLarge / bestSmall
 }
 
 /** A body that sends `first` and then breaks, as a connection reset mid-response would. */

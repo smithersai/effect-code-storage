@@ -139,8 +139,10 @@ From `https://code.storage/docs/openapi.json`, read 2026-10-19:
 | `createRepo`   | `POST /api/repos` with `repo_name`, `default_branch`, `upstream` | `repo:write` |
 | `deleteRepo`   | `DELETE /api/repos/{repo}` (verified 2026-10-23)                 | `repo:write` |
 | `pullUpstream` | `POST /api/repos/{repo}/upstream/pull`                           | `git:write`  |
+| `createBranch` | `POST /api/repos/{repo}/branches/create` (verified 2026-10-23)   | `git:write`  |
 | `listFiles`    | `GET /api/repos/{repo}/files`                                    | `git:read`   |
 | `readFile`     | `GET /api/repos/{repo}/file`                                     | `git:read`   |
+| `streamFile`   | `GET /api/repos/{repo}/file`                                     | `git:read`   |
 | `listCommits`  | `GET /api/repos/{repo}/commits`                                  | `git:read`   |
 | `listBranches` | `GET /api/repos/{repo}/branches`                                 | `git:read`   |
 | `listTags`     | `GET /api/repos/{repo}/tags`                                     | `git:read`   |
