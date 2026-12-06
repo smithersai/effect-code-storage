@@ -58,16 +58,37 @@ const layer = Layer.provideMerge(CodeStorage.CodeStorage.layerConfig, FetchHttpC
 Effect.runPromise(program.pipe(Effect.provide(layer)))
 ```
 
-## Verification, Formal Proofs, Fuzzing & Benchmarks
+## Verification, Testing, Safety Audit & Benchmarks
 
-| Pillar               | Command                                        | What it verifies                                                                                                                                                                                                                                                                       |
-| -------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Typecheck & lint     | `pnpm check && pnpm circular && pnpm lint`     | Viblang typecheck, acyclic module graph, ESLint invariants (`--max-warnings=0`), and `dprint` formatting                                                                                                                                                                               |
-| Unit & 100% coverage | `pnpm test`                                    | Behavioral, browser-bundle, security, and fuzz tests with 100% branch/function/line/statement coverage on `src/`                                                                                                                                                                       |
-| Adversarial fuzzing  | `pnpm test:fuzz`                               | 1,500+ randomized & mutated cases across `scopedGit.validBranch`, UTF-16 surrogates, repo paths, pkt-line chunk splits, and `negotiation`                                                                                                                                              |
-| Formal verification  | `pnpm formal` (`cd formal && lake build`)      | Lean 4 proofs ([`formal/CodeStorageFormal.lean`](formal/CodeStorageFormal.lean)) of `validBranch` ref-namespace confinement, UTF-16 surrogate safety, `validRepo` segment confinement, namespace URL separation, and `negotiation` ACK-oracle elimination (0 `sorry`, 0 custom axioms) |
-| Benchmarks           | `pnpm bench` (`pnpm bench -- --smoke` in CI)   | Warmup + p50/p95/p99 latency, ops/sec, and MB/s throughput for branch validation, proxy classification, pkt-line framing, and bounded streaming ([`bench/run.ts`](bench/run.ts))                                                                                                       |
-| Packed consumer      | `pnpm build && node tools/packed-consumer.mjs` | Verifies packed ESM + CJS entrypoints and type declarations in a clean isolated consumer                                                                                                                                                                                               |
+Every number below is the output of the command beside it (the benchmark latencies vary from run to run), from one run on 2026-12-06 in a 4-vCPU Cloudflare container (Node 26.5.0, Lean 4.35.0, Z3 4.8.12).
+
+| Pillar              | Command                                        | Result                                                                                                                                                                                                                                                                                 |
+| ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck and lint  | `pnpm check && pnpm circular && pnpm lint`     | Viblang typecheck, acyclic module graph, ESLint with `--max-warnings=0`, `dprint` formatting                                                                                                                                                                                           |
+| Tests and coverage  | `pnpm test`                                    | 491 tests pass, 1 skipped (the live round trip, which needs credentials); 100% branch, function, line and statement coverage on `src/`                                                                                                                                                 |
+| Lean 4 proofs       | `pnpm formal`                                  | 96 theorems in 10 modules ([`formal/CodeStorageFormal/`](formal/CodeStorageFormal/)); `#audit_proof` checks all 91 public theorems for standard axioms only; 0 `sorry`, 0 custom axioms, 0 warnings                                                                                    |
+| SMT-LIB2 proofs     | `pnpm verify:smt`                              | 18 theorems, 54 Z3 queries as expected (18 `unsat` proofs, 18 `sat` vacuity checks, 18 `sat` sensitivity checks); 22 source pins in [`model_pins.json`](verify/smt/model_pins.json); `--self-test` proves the drift guard fails closed on 5 pin-file mutations and 22 source mutations |
+| Differential oracle | `pnpm verify:differential`                     | 12,401 seeded vectors over 7 targets, 0 mismatches between the TypeScript implementation and the Lean models ([`tools/lean-differential.ts`](tools/lean-differential.ts))                                                                                                              |
+| Fuzzing             | `pnpm test:fuzz`                               | 17 properties in 4 suites pass at 1,500 cases per seeded property: adversarial names and wire data, and model-based checks of what the proofs state ([`test/ModelBased.fuzz.test.ts`](test/ModelBased.fuzz.test.ts))                                                                   |
+| Safety audit        | `pnpm verify:safety`                           | [`SAFETY.md`](SAFETY.md): 50 scopes and 148 trust-boundary operations in 8 files, 0 drift; 31 scopes backed by a formal proof; 2 defects found and fixed                                                                                                                               |
+| Benchmarks          | `pnpm bench`                                   | Parity gate: 8,888 checks against independent references, 0 mismatches; then the table below                                                                                                                                                                                           |
+| Continuous metrics  | `npx uphill`                                   | Formal Verification 93, Safety Audit 98, Tests & Fuzzing 95, Footprint 91, Documentation 100 ([`.agents/uphill/`](.agents/uphill/uphill.yaml))                                                                                                                                         |
+| Packed consumer     | `pnpm build && node tools/packed-consumer.mjs` | Packed ESM and CJS entry points and type declarations load in a clean consumer                                                                                                                                                                                                         |
+
+What the proofs cover: `validBranch` confines a scoped guest to one ref and cannot inject a line or capability; `validRepo` cannot reach another repository's route; `negotiation` strips every `have` and admits only the branch tip; a pkt-line length reads back as written; `readAtMost` returns exactly the first `maxBytes` bytes however the network cuts the stream; `readPackets` copies each byte at most 3 times; a credentialed answer is read only for statuses 1 to 299; a token lives 300 seconds; a default remote URL never equals an ephemeral one.
+
+Benchmarks, 300 interleaved warm samples each after the parity gate (latency per call in microseconds):
+
+| Benchmark                                            |  Cold |   p50 |    p95 |    p99 |   IQR |   ops/sec |   MB/s |
+| ---------------------------------------------------- | ----: | ----: | -----: | -----: | ----: | --------: | -----: |
+| `scopedGit.validBranch` (4 valid branches)           | 110.7 |  0.90 |   1.33 |   1.55 |  0.27 | 1,035,616 |      - |
+| `scopedGit.validBranch` (8 adversarial rejections)   |  68.1 |  9.13 |  10.37 |  10.98 |  0.92 |   107,776 |      - |
+| `GitProxy.classify` (4 smart-HTTP routes)            | 103.5 |  4.02 |   5.19 |   5.77 |  0.75 |   240,885 |      - |
+| `scopedGit.packet` + `negotiation` (want/have strip) | 105.2 |  4.21 |   8.92 |  10.26 |  1.46 |   206,298 |      - |
+| `bounded.readAtMost` (32 x 1 KiB chunks)             | 138.7 | 18.24 |  52.42 |  71.59 |  6.64 |    42,869 | 1339.7 |
+| `bounded.readPackets` (256 pkt-lines, 17.0 KiB)      |  98.3 | 39.09 | 116.37 | 171.98 | 14.84 |    21,008 |  348.8 |
+
+CI runs these in [`check.yml`](.github/workflows/check.yml), [`verify.yml`](.github/workflows/verify.yml), [`fuzz.yml`](.github/workflows/fuzz.yml) (nightly on a fresh seed at 20,000 cases per property) and [`uphill.yml`](.github/workflows/uphill.yml).
 
 ## Learn more
 
@@ -75,6 +96,7 @@ Effect.runPromise(program.pipe(Effect.provide(layer)))
   facts it relies on.
 - [API reference](docs/api.md): every export.
 - [Contributor & agent conventions](AGENTS.md): architecture, security invariants, and workflow commands.
+- [Safety audit](SAFETY.md): every trust-boundary operation in `src/` and the proofs behind it.
 
 Read limits are non-negative safe integers (zero permits only empty files).
 Invalid `readFile.maxBytes` fails with `invalid_argument` before any HTTP request,

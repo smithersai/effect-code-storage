@@ -1,0 +1,597 @@
+{
+  "version": 1,
+  "score": 95,
+  "categories": [
+    {
+      "name": "verification",
+      "title": "Formal Verification",
+      "subject": null,
+      "description": "Machine-checked Lean 4 proofs and source-pinned SMT-LIB2 proofs of the package's security and protocol invariants.",
+      "score": 93,
+      "rounds": 1,
+      "metrics": [
+        {
+          "name": "lean-hygiene",
+          "title": "Lean hygiene",
+          "description": "Never commit `sorry`, `admit`, `axiom` or `native_decide` in formal/**/*.lean, and list every public theorem in `#audit_proof` (formal/CodeStorageFormal/Audit.lean).",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 2,
+          "rollup": null,
+          "items": [
+            {
+              "name": "formal",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "lean-theorems",
+          "title": "Lean theorems",
+          "description": "Prove more Lean 4 theorems in formal/CodeStorageFormal/ about production invariants (framing, bounds, confinement, status gates).",
+          "kind": "count",
+          "unit": null,
+          "value": 96,
+          "item": null,
+          "score": 84,
+          "target": 120,
+          "default": 120,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "lean-modules",
+          "title": "Lean modules",
+          "description": "Keep the Lean library split into one module per production concern under formal/CodeStorageFormal/.",
+          "kind": "count",
+          "unit": null,
+          "value": 10,
+          "item": null,
+          "score": 90,
+          "target": 10,
+          "default": 10,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "smt-proofs",
+          "title": "Smt proofs",
+          "description": "Add SMT-LIB2 theorems to verify/smt/run_smt_suite.py for arithmetic bounds and state-machine steps of production code.",
+          "kind": "count",
+          "unit": null,
+          "value": 18,
+          "item": null,
+          "score": 84,
+          "target": 24,
+          "default": 24,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "smt-source-pins",
+          "title": "Smt source pins",
+          "description": "Pin every production declaration a proof models in verify/smt/model_pins.json so a source change fails CI until the model is reviewed.",
+          "kind": "count",
+          "unit": null,
+          "value": 22,
+          "item": null,
+          "score": 88,
+          "target": 24,
+          "default": 24,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "smt-pin-drift",
+          "title": "Smt pin drift",
+          "description": "Keep verify/smt/model_pins.json and verify/smt/proofs/ in step with src/; re-review a model, then run `--update-pins` or `--emit`.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 2,
+          "rollup": null,
+          "items": [
+            {
+              "name": "verify/smt/model_pins.json",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "safety",
+      "title": "Safety Audit",
+      "subject": null,
+      "description": "Zero-drift audit of every trust-boundary operation in src/ (SAFETY.md), and the package's runtime portability rules.",
+      "score": 98,
+      "rounds": 1,
+      "metrics": [
+        {
+          "name": "safety-audit-drift",
+          "title": "Safety audit drift",
+          "description": "Keep SAFETY.md exact; a new request, credential read, decode or allocation in src/ needs a registry entry with its proof tiers and argument.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 2,
+          "rollup": null,
+          "items": [
+            {
+              "name": "SAFETY.md",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "fv-backed-scopes",
+          "title": "Fv backed scopes",
+          "description": "Back more audited scopes in SAFETY.md with an [FV] Lean or SMT proof instead of tests alone.",
+          "kind": "count",
+          "unit": null,
+          "value": 62,
+          "item": null,
+          "score": 86,
+          "target": 75,
+          "default": 75,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "no-node-builtins",
+          "title": "No node builtins",
+          "description": "Never import a `node:` module in src/**/*.ts.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 2,
+          "rollup": null,
+          "items": [
+            {
+              "name": "src/CodeStorage.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitProxy.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitRemote.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/index.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/bounded.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/redirects.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/scopedGit.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/token.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "no-module-state",
+          "title": "No module state",
+          "description": "Never declare module-level `let` or `var` in src/**/*.ts; state lives in an effect's scope.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 1,
+          "rollup": null,
+          "items": [
+            {
+              "name": "src/CodeStorage.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitProxy.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitRemote.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/index.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/bounded.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/redirects.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/scopedGit.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/token.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "testing",
+      "title": "Tests & Fuzzing",
+      "subject": null,
+      "description": "Coverage thresholds, fuzz properties, and test weight relative to the source.",
+      "score": 95,
+      "rounds": 1,
+      "metrics": [
+        {
+          "name": "fuzz-properties",
+          "title": "Fuzz properties",
+          "description": "Add adversarial and model-based fuzz properties in test/*.fuzz.test.ts for each invariant a proof states.",
+          "kind": "count",
+          "unit": null,
+          "value": 17,
+          "item": null,
+          "score": 84,
+          "target": 24,
+          "default": 24,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "test-to-source-ratio",
+          "title": "Test to source ratio",
+          "description": "Keep tests heavier than the source they cover.",
+          "kind": "count",
+          "unit": null,
+          "value": 2.17,
+          "item": null,
+          "score": 92,
+          "target": 2,
+          "default": 2,
+          "note": null,
+          "better": "higher",
+          "weight": 1,
+          "rollup": "p10",
+          "items": []
+        },
+        {
+          "name": "coverage-threshold",
+          "title": "Coverage threshold",
+          "description": "Keep the 100% coverage thresholds on src/ in vitest.config.ts.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 2,
+          "rollup": null,
+          "items": [
+            {
+              "name": "vitest.config.ts",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        },
+        {
+          "name": "no-skipped-tests",
+          "title": "No skipped tests",
+          "description": "Never commit `.skip`, `.only` or `.todo` in test/**/*.test.ts.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 1,
+          "rollup": null,
+          "items": [
+            {
+              "name": "test",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "footprint",
+      "title": "Footprint",
+      "subject": null,
+      "description": "Source file size, to keep each module auditable.",
+      "score": 91,
+      "rounds": 1,
+      "metrics": [
+        {
+          "name": "file-lines",
+          "title": "File lines",
+          "description": "Keep each src/**/*.ts file small enough to audit in one sitting; split a module that keeps growing.",
+          "kind": "count",
+          "unit": null,
+          "value": 1146,
+          "item": "src/CodeStorage.ts",
+          "score": 91,
+          "target": 1200,
+          "default": 1200,
+          "note": null,
+          "better": "lower",
+          "weight": 1,
+          "rollup": "p90",
+          "items": [
+            {
+              "name": "src/CodeStorage.ts",
+              "value": 1146,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitRemote.ts",
+              "value": 385,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/GitProxy.ts",
+              "value": 294,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/bounded.ts",
+              "value": 168,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/token.ts",
+              "value": 101,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/scopedGit.ts",
+              "value": 76,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/internal/redirects.ts",
+              "value": 41,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "src/index.ts",
+              "value": 27,
+              "target": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "documentation",
+      "title": "Documentation",
+      "subject": null,
+      "description": "Link integrity of the README, the safety audit and docs/.",
+      "score": 100,
+      "rounds": 1,
+      "metrics": [
+        {
+          "name": "broken-links",
+          "title": "Broken links",
+          "description": "Fix broken relative links in README.md, SAFETY.md, AGENTS.md, CHANGELOG.md and docs/**/*.md.",
+          "kind": "check",
+          "unit": null,
+          "value": 1,
+          "item": null,
+          "score": 100,
+          "target": null,
+          "default": null,
+          "note": null,
+          "better": "lower",
+          "weight": 1,
+          "rollup": null,
+          "items": [
+            {
+              "name": "docs/README.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "docs/api.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "docs/guides/stream-file.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "README.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "SAFETY.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "AGENTS.md",
+              "value": true,
+              "target": null,
+              "note": null
+            },
+            {
+              "name": "CHANGELOG.md",
+              "value": true,
+              "target": null,
+              "note": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "opportunities": [
+    {
+      "category": "testing",
+      "subject": null,
+      "metric": "fuzz-properties",
+      "item": null,
+      "items": 1,
+      "value": 17,
+      "target": 24,
+      "gain": 1
+    },
+    {
+      "category": "verification",
+      "subject": null,
+      "metric": "lean-theorems",
+      "item": null,
+      "items": 1,
+      "value": 96,
+      "target": 120,
+      "gain": 1
+    },
+    {
+      "category": "verification",
+      "subject": null,
+      "metric": "smt-proofs",
+      "item": null,
+      "items": 1,
+      "value": 18,
+      "target": 24,
+      "gain": 1
+    },
+    {
+      "category": "safety",
+      "subject": null,
+      "metric": "fv-backed-scopes",
+      "item": null,
+      "items": 1,
+      "value": 62,
+      "target": 75,
+      "gain": 1
+    }
+  ],
+  "changes": [],
+  "comparison": null
+}

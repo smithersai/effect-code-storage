@@ -88,6 +88,16 @@ describe("GitRemote.head", () => {
     expect(span.attributes.get("git.remote")).toBe("https://github.com/o/n.git/")
   })
 
+  test("a credential written into the remote's URL never reaches the span", async () => {
+    // Hosts do write `https://user:token@host/repo.git`. `fetch` refuses such a URL, so the read fails, and before
+    // the fix its span still recorded the URL as given, token included.
+    const { run, recorded } = read(() => "throw", "https://x-access-token:ghp_SECRET@github.com/o/n.git")
+    expect(await run).toMatchObject({ _tag: "Failure", failure: { code: "transport" } })
+    const span = recorded.spans.find((each) => each.name === "GitRemote.head")!
+    expect(span.attributes.get("git.remote")).toBe("https://github.com/o/n.git")
+    expect(JSON.stringify([...span.attributes])).not.toContain("ghp_SECRET")
+  })
+
   test("a branch name with slashes, and a SHA-256 repository", async () => {
     const sha256 = "a".repeat(64)
     const { run } = read(() => ok(advertisement(headLine("symref=HEAD:refs/heads/release/1.0", sha256))))
@@ -474,6 +484,20 @@ describe("redirects", () => {
     expect(seen).toHaveLength(1)
     expect(seen[0]!.redirect).toBe("manual")
     expect(new URL(seen[0]!.url).origin).toBe("https://acme.code.storage")
+  })
+
+  test.each(
+    [
+      ["head", () => Effect.asVoid(GitRemote.head(upstream))],
+      ["ref", () => Effect.asVoid(GitRemote.ref(upstream, "main"))]
+    ] as const
+  )("%s with a credential reports a browser's opaque redirect (status 0) as unavailable", async (_name, call) => {
+    // A browser answers a `redirect: "manual"` request with an opaque redirect: status 0 and no headers. Before the
+    // fix the status gate was `status >= 300` alone, so this fell through to the content-type check and was
+    // reported as `invalid_response`.
+    const fetch: typeof globalThis.fetch = async () => Response.error()
+    const result = await Effect.runPromise(Effect.result(call()).pipe(Effect.provide(httpClient(fetch))))
+    expect(Result.isFailure(result) && result.failure).toMatchObject({ code: "unavailable", status: 0 })
   })
 
   test("head without a credential leaves redirects to the transport, as git clone follows a renamed repository", async () => {

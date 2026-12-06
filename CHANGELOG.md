@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- `GitRemote.head` and `GitRemote.ref` with a credential report a browser's
+  opaque redirect (status 0) as `unavailable`. They reported it as
+  `invalid_response`, because the status gate was `status >= 300` alone.
+- The `git.remote` attribute of the `GitRemote.head` and `GitRemote.ref` spans
+  no longer carries a `user:password@` written into the remote's URL.
 - `gitRemote` builds its URL on the new `Credentials.gitUrl`
   (`CODE_STORAGE_GIT_URL`), so a host on another deployment no longer gets a
   production git URL with a freshly signed token. It defaults to
@@ -49,3 +54,10 @@
   `Retry-After`.
 - An undocumented error code becomes its status's generic code, as the docs
   say, and stays on the error as `unknownCode`.
+- Verification artifacts, none of which ship in the package: a multi-module
+  Lean 4.35.0 library with an axiom audit and a differential oracle
+  (`formal/`), a source-pinned SMT-LIB2 suite (`verify/smt/`), a zero-drift
+  safety audit (`SAFETY.md`, `scripts/check-safety-audit.py`), model-based
+  fuzzing (`test/ModelBased.fuzz.test.ts`), a Lean <-> TypeScript differential
+  fuzzer (`tools/lean-differential.ts`), a parity gate in the benchmarks, and
+  Uphill metrics (`.agents/uphill/`).

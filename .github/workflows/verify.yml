@@ -1,0 +1,62 @@
+name: Formal Verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  smt:
+    name: SMT-LIB2 proofs and source pins (Z3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install Z3
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq z3
+      - name: Drift guard fails closed
+        run: python3 verify/smt/run_smt_suite.py --self-test
+      - name: Check pins and rendered files, then solve every proof, vacuity and sensitivity query
+        run: python3 verify/smt/run_smt_suite.py
+  safety-audit:
+    name: SAFETY.md zero-drift audit and Lean hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Safety audit linter fails closed
+        run: python3 scripts/check-safety-audit.py --self-test
+      - name: SAFETY.md matches src/ exactly
+        run: python3 scripts/check-safety-audit.py --stats
+      - name: Lean hygiene checker fails closed
+        run: python3 scripts/check-lean-hygiene.py --self-test
+      - name: No sorry, admit, axiom or native_decide; every public theorem in #audit_proof
+        run: python3 scripts/check-lean-hygiene.py
+  lean-differential:
+    name: Lean 4 proofs and Lean <-> TypeScript differential oracle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Build the proofs, the axiom audit and the oracle
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: formal
+          build: "true"
+      - name: Compare the TypeScript implementation with the Lean models
+        run: node tools/lean-differential.ts --cases 2000

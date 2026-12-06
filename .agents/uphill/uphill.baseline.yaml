@@ -1,0 +1,45 @@
+# Each measurement's `baseline`, the size, count, or check `uphill --update` accepted, and its
+# `target`. Edit a target here, and each run reports what changed since the baseline.
+
+verification:
+  lean-hygiene:
+    "*": { baseline: pass }
+  lean-theorems: { baseline: 96, target: 120 }
+  lean-modules: { baseline: 10, target: 10 }
+  smt-proofs: { baseline: 18, target: 24 }
+  smt-source-pins: { baseline: 22, target: 24 }
+  smt-pin-drift:
+    "*": { baseline: pass }
+
+safety:
+  safety-audit-drift:
+    "*": { baseline: pass }
+  fv-backed-scopes: { baseline: 62, target: 75 }
+  no-node-builtins:
+    "*": { baseline: pass }
+  no-module-state:
+    "*": { baseline: pass }
+
+testing:
+  fuzz-properties: { baseline: 17, target: 24 }
+  test-to-source-ratio: { baseline: 2.17, target: 2 }
+  coverage-threshold:
+    "*": { baseline: pass }
+  no-skipped-tests:
+    "*": { baseline: pass }
+
+footprint:
+  file-lines:
+    "*": { target: 1200 }
+    src/CodeStorage.ts: { baseline: 1146 }
+    src/GitProxy.ts: { baseline: 294 }
+    src/GitRemote.ts: { baseline: 385 }
+    src/index.ts: { baseline: 27 }
+    src/internal/bounded.ts: { baseline: 168 }
+    src/internal/redirects.ts: { baseline: 41 }
+    src/internal/scopedGit.ts: { baseline: 76 }
+    src/internal/token.ts: { baseline: 101 }
+
+documentation:
+  broken-links:
+    "*": { baseline: pass }

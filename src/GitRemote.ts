@@ -27,7 +27,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { readPackets } from "./internal/bounded.ts"
-import { withoutRedirects } from "./internal/redirects.ts"
+import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
 
 /**
  * Why a remote's HEAD couldn't be read:
@@ -208,6 +208,12 @@ const execute = (
   return upstream.authorization === undefined ? sent : withoutRedirects(sent)
 }
 
+/**
+ * A remote's URL as a span may record it: without the `user:password@` a host can write into a git URL, which is a
+ * credential.
+ */
+const withoutUserinfo = (remote: string): string => remote.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#@]*@/i, "$1")
+
 /** One count on {@link requests} by how a read ended, and its span, which names only the remote's URL. */
 const observed = (span: string, remote: string) => <A, R>(effect: Effect.Effect<A, GitRemoteError, R>) =>
   effect.pipe(
@@ -225,7 +231,7 @@ const observed = (span: string, remote: string) => <A, R>(effect: Effect.Effect<
         1
       )
     ),
-    Effect.withSpan(span, { attributes: { "git.remote": remote } })
+    Effect.withSpan(span, { attributes: { "git.remote": withoutUserinfo(remote) } })
   )
 
 /**
@@ -249,7 +255,7 @@ export const head = (remote: string | Upstream): Effect.Effect<Head, GitRemoteEr
     if (status === 401 || status === 403 || status === 404) {
       return yield* new GitRemoteError({ code: "not_found", status })
     }
-    if (status >= 300) return yield* new GitRemoteError({ code: "unavailable", status })
+    if (isRedirect(status) || status >= 300) return yield* new GitRemoteError({ code: "unavailable", status })
     if (!(response.headers["content-type"] ?? "").startsWith("application/x-git-upload-pack-advertisement")) {
       return yield* new GitRemoteError({ code: "invalid_response", status })
     }
@@ -364,7 +370,7 @@ export const ref = (upstream: Upstream, branch: string): Effect.Effect<string, G
     if (status === 401 || status === 403 || status === 404) {
       return yield* new GitRemoteError({ code: "not_found", status })
     }
-    if (status >= 300) return yield* new GitRemoteError({ code: "unavailable", status })
+    if (isRedirect(status) || status >= 300) return yield* new GitRemoteError({ code: "unavailable", status })
     if (!(response.headers["content-type"] ?? "").startsWith("application/x-git-upload-pack-result")) {
       return yield* new GitRemoteError({ code: "invalid_response", status })
     }

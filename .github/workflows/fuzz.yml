@@ -1,0 +1,62 @@
+name: Continuous Fuzzing
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Nightly deep campaign at 03:00 UTC, on a fresh seed.
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+    inputs:
+      executions:
+        description: Cases per fuzz property
+        required: false
+        default: "20000"
+      seed:
+        description: Seed (default is the run id)
+        required: false
+        default: ""
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    name: Adversarial, model-based and differential fuzzing
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # A pull request and a push replay the fixed seed; the nightly and manual runs explore.
+      DEEP: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      EXECUTIONS: ${{ github.event.inputs.executions || '20000' }}
+      SEED: ${{ github.event.inputs.seed || github.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: .node-version
+      - run: pnpm install --frozen-lockfile
+      - name: Fuzz smoke on the fixed seed (1,500 cases per property)
+        if: env.DEEP != 'true'
+        run: pnpm test:fuzz
+      - name: Deep fuzz campaign on a fresh seed
+        if: env.DEEP == 'true'
+        run: |
+          echo "seed $SEED, $EXECUTIONS cases per property"
+          EFFECT_FUZZ=1 EFFECT_FUZZ_EXECUTIONS="$EXECUTIONS" EFFECT_FUZZ_SEED="$SEED" \
+            pnpm exec vitest run --no-coverage --testTimeout=3000000 test/*.fuzz.test.ts
+      - name: Build the Lean oracle
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: formal
+          build: "true"
+      - name: Differential smoke on the fixed seed
+        if: env.DEEP != 'true'
+        run: node tools/lean-differential.ts --cases 2000
+      - name: Deep differential campaign on a fresh seed
+        if: env.DEEP == 'true'
+        run: node tools/lean-differential.ts --cases "$EXECUTIONS" --seed "$SEED"

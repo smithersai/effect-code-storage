@@ -1,6 +1,12 @@
 name = "CodeStorageFormal"
-version = "0.1.0"
-defaultTargets = ["CodeStorageFormal"]
+version = "0.2.0"
+defaultTargets = ["CodeStorageFormal", "oracle"]
 
+# Machine-checked models of the package's security and protocol invariants.
 [[lean_lib]]
 name = "CodeStorageFormal"
+
+# Differential oracle for `tools/lean-differential.ts`: `lake exe oracle <vectors-file>`.
+[[lean_exe]]
+name = "oracle"
+root = "Oracle"

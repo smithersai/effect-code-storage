@@ -6,3 +6,7 @@ coverage/
 .smithers/state/
 artifacts/
 formal/.lake/
+__pycache__/
+.uphill/*
+!.uphill/report.md
+!.uphill/report.json

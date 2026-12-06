@@ -65,6 +65,11 @@
     "test:fuzz": "EFFECT_FUZZ=1 EFFECT_FUZZ_EXECUTIONS=1500 vitest run --no-coverage test/*.fuzz.test.ts",
     "bench": "node bench/run.ts",
     "formal": "cd formal && lake build",
+    "verify:lean-hygiene": "python3 scripts/check-lean-hygiene.py",
+    "verify:smt": "python3 verify/smt/run_smt_suite.py",
+    "verify:safety": "python3 scripts/check-safety-audit.py",
+    "verify:differential": "cd formal && lake build oracle && cd .. && node tools/lean-differential.ts",
+    "verify:all": "bash scripts/verify-all.sh",
     "coverage": "vitest --coverage"
   },
   "devDependencies": {

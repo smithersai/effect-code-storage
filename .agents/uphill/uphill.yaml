@@ -1,0 +1,95 @@
+# .agents/uphill/uphill.yaml: continuous metrics and hill climbing for smithersai/effect-code-storage.
+# Scripts run from the repository root and append metric lines to $UPHILL_METRICS.
+
+verification:
+  title: Formal Verification
+  description: Machine-checked Lean 4 proofs and source-pinned SMT-LIB2 proofs of the package's security and protocol invariants.
+  run: node .agents/uphill/metrics/quality.mjs verification
+  # scripts/check-lean-hygiene.py: no sorry/admit/axiom/native_decide, every public theorem in #audit_proof.
+  lean-hygiene:
+    description: Never commit `sorry`, `admit`, `axiom` or `native_decide` in formal/**/*.lean, and list every public theorem in `#audit_proof` (formal/CodeStorageFormal/Audit.lean).
+    weight: 2
+  # Count of Lean theorems in formal/.
+  lean-theorems:
+    description: Prove more Lean 4 theorems in formal/CodeStorageFormal/ about production invariants (framing, bounds, confinement, status gates).
+    better: higher
+    poor: 40
+  # Count of modules in formal/CodeStorageFormal/.
+  lean-modules:
+    description: Keep the Lean library split into one module per production concern under formal/CodeStorageFormal/.
+    better: higher
+    poor: 1
+  # Count of theorems in verify/smt/run_smt_suite.py; each has a proof, a vacuity and a sensitivity query.
+  smt-proofs:
+    description: Add SMT-LIB2 theorems to verify/smt/run_smt_suite.py for arithmetic bounds and state-machine steps of production code.
+    better: higher
+    poor: 6
+  # Count of production declarations hashed in verify/smt/model_pins.json.
+  smt-source-pins:
+    description: Pin every production declaration a proof models in verify/smt/model_pins.json so a source change fails CI until the model is reviewed.
+    better: higher
+    poor: 6
+  # verify/smt/run_smt_suite.py --check-pins: pins and rendered .smt2 files match the tree.
+  smt-pin-drift:
+    description: Keep verify/smt/model_pins.json and verify/smt/proofs/ in step with src/; re-review a model, then run `--update-pins` or `--emit`.
+    weight: 2
+
+safety:
+  title: Safety Audit
+  description: Zero-drift audit of every trust-boundary operation in src/ (SAFETY.md), and the package's runtime portability rules.
+  run: node .agents/uphill/metrics/quality.mjs safety
+  # scripts/check-safety-audit.py: every (file, scope) with safety operations is audited with an exact signature.
+  safety-audit-drift:
+    description: Keep SAFETY.md exact; a new request, credential read, decode or allocation in src/ needs a registry entry with its proof tiers and argument.
+    weight: 2
+  # Share (%) of audited scopes backed by a Lean or SMT proof.
+  fv-backed-scopes:
+    description: Back more audited scopes in SAFETY.md with an [FV] Lean or SMT proof instead of tests alone.
+    better: higher
+    poor: 20
+  # src/ must not import a Node built-in: the package runs in browsers, Workers, Node and Bun.
+  no-node-builtins:
+    description: Never import a `node:` module in src/**/*.ts.
+    weight: 2
+  # src/ must hold no module-level mutable state.
+  no-module-state:
+    description: Never declare module-level `let` or `var` in src/**/*.ts; state lives in an effect's scope.
+
+testing:
+  title: Tests & Fuzzing
+  description: Coverage thresholds, fuzz properties, and test weight relative to the source.
+  run: node .agents/uphill/metrics/quality.mjs testing
+  # Count of `it(` properties across test/*.fuzz.test.ts.
+  fuzz-properties:
+    description: Add adversarial and model-based fuzz properties in test/*.fuzz.test.ts for each invariant a proof states.
+    better: higher
+    poor: 4
+  # Lines of test/*.test.ts per line of src/.
+  test-to-source-ratio:
+    description: Keep tests heavier than the source they cover.
+    better: higher
+    poor: 1
+  # vitest.config.ts must keep 100% branches, functions, lines and statements on src/.
+  coverage-threshold:
+    description: Keep the 100% coverage thresholds on src/ in vitest.config.ts.
+    weight: 2
+  # No test may be skipped, focused or left as a todo.
+  no-skipped-tests:
+    description: Never commit `.skip`, `.only` or `.todo` in test/**/*.test.ts.
+
+footprint:
+  title: Footprint
+  description: Source file size, to keep each module auditable.
+  run: node .agents/uphill/metrics/quality.mjs footprint
+  # Line count per production file.
+  file-lines:
+    description: Keep each src/**/*.ts file small enough to audit in one sitting; split a module that keeps growing.
+    poor: 2000
+
+documentation:
+  title: Documentation
+  description: Link integrity of the README, the safety audit and docs/.
+  run: node .agents/uphill/metrics/quality.mjs documentation
+  # Every relative link in a Markdown file must name a file that exists.
+  broken-links:
+    description: Fix broken relative links in README.md, SAFETY.md, AGENTS.md, CHANGELOG.md and docs/**/*.md.
