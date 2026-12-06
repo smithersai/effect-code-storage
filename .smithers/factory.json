@@ -1,0 +1,63 @@
+{
+  "apiVersion": 1,
+  "id": "repository",
+  "summary": "@smthrs/effect-code-storage: Code Storage git hosting in Effect v4 with 100% coverage and packed consumer checks.",
+  "contributes": {
+    "triggers": [
+      {
+        "on": "cron",
+        "flow": "gardening",
+        "cron": "55 8 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily repository gardening"
+      },
+      {
+        "on": "manual",
+        "flow": "gardening",
+        "title": "Run daily repository gardening"
+      },
+      {
+        "on": "cron",
+        "flow": "deps-rebuild",
+        "cron": "30 5 * * *",
+        "timezone": "America/Los_Angeles",
+        "overlap": "skip",
+        "catchUp": "none",
+        "title": "Daily effect drift, 100% coverage, and packed-consumer rebuild"
+      },
+      {
+        "on": "manual",
+        "flow": "deps-rebuild",
+        "title": "Run effect drift, 100% coverage, and packed-consumer rebuild"
+      }
+    ]
+  },
+  "flows": [
+    {
+      "id": "gardening",
+      "summary": "Daily gardening across typecheck, circular check, lint, 100% coverage tests, build, and packed-consumer.",
+      "description": "Daily effect-code-storage gardening: verify prompt, typecheck, circular check, lint, 100% coverage tests, build, and packed-consumer.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/workflows/gardening.ts",
+      "capabilities": ["sandbox:job"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    },
+    {
+      "id": "deps-rebuild",
+      "summary": "Check effect drift, run 100% coverage tests, and verify packed-consumer tarball.",
+      "description": "Check effect dependency drift, run 100% coverage test suite, lint, build, and verify packed-consumer tarball smoke.",
+      "featured": true,
+      "kind": "ts",
+      "path": ".smithers/workflows/deps-rebuild.ts",
+      "capabilities": ["sandbox:job"],
+      "model": null,
+      "modelInvocable": true,
+      "flows": []
+    }
+  ]
+}
