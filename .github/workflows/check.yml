@@ -22,6 +22,8 @@ jobs:
       - run: pnpm circular
       - run: pnpm lint
       - run: pnpm test
+      - run: pnpm test:fuzz
+      - run: pnpm bench -- --smoke
       - run: pnpm build
       - run: node tools/packed-consumer.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -29,3 +31,14 @@ jobs:
           name: tested-packages
           path: artifacts/*.tgz
           if-no-files-found: error
+  formal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee
+        with:
+          lake-package-directory: formal
+          build: "true"
+          leanchecker: "true"

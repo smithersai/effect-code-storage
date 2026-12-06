@@ -1,0 +1,6 @@
+name = "CodeStorageFormal"
+version = "0.1.0"
+defaultTargets = ["CodeStorageFormal"]
+
+[[lean_lib]]
+name = "CodeStorageFormal"

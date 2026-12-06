@@ -1,5 +1,8 @@
 # `@smthrs/effect-code-storage`
 
+[![Verify packages](https://github.com/smithersai/effect-code-storage/actions/workflows/check.yml/badge.svg)](https://github.com/smithersai/effect-code-storage/actions/workflows/check.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 [Code Storage](https://code.storage), Pierre's git hosting, for Effect
 programs. Import a public GitHub repository with no GitHub App, start its
 sync, list its files, read a file, and list its commits, branches and tags. Every request carries
@@ -12,7 +15,7 @@ HTTP with no credential, which is what you need to know before you import.
 It uses Effect's `HttpClient` and imports no Node built-in, so it runs in a
 browser, a Worker, Node and Bun.
 
-**Documentation:** [`docs/`](docs/README.md)
+**Documentation:** [`docs/`](docs/README.md) · **Contributor & Agent Guide:** [`AGENTS.md`](AGENTS.md)
 
 ## Install
 
@@ -55,11 +58,23 @@ const layer = Layer.provideMerge(CodeStorage.CodeStorage.layerConfig, FetchHttpC
 Effect.runPromise(program.pipe(Effect.provide(layer)))
 ```
 
+## Verification, Formal Proofs, Fuzzing & Benchmarks
+
+| Pillar               | Command                                        | What it verifies                                                                                                                                                                                                                                                                       |
+| -------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Typecheck & lint     | `pnpm check && pnpm circular && pnpm lint`     | Viblang typecheck, acyclic module graph, ESLint invariants (`--max-warnings=0`), and `dprint` formatting                                                                                                                                                                               |
+| Unit & 100% coverage | `pnpm test`                                    | Behavioral, browser-bundle, security, and fuzz tests with 100% branch/function/line/statement coverage on `src/`                                                                                                                                                                       |
+| Adversarial fuzzing  | `pnpm test:fuzz`                               | 1,500+ randomized & mutated cases across `scopedGit.validBranch`, UTF-16 surrogates, repo paths, pkt-line chunk splits, and `negotiation`                                                                                                                                              |
+| Formal verification  | `pnpm formal` (`cd formal && lake build`)      | Lean 4 proofs ([`formal/CodeStorageFormal.lean`](formal/CodeStorageFormal.lean)) of `validBranch` ref-namespace confinement, UTF-16 surrogate safety, `validRepo` segment confinement, namespace URL separation, and `negotiation` ACK-oracle elimination (0 `sorry`, 0 custom axioms) |
+| Benchmarks           | `pnpm bench` (`pnpm bench -- --smoke` in CI)   | Warmup + p50/p95/p99 latency, ops/sec, and MB/s throughput for branch validation, proxy classification, pkt-line framing, and bounded streaming ([`bench/run.ts`](bench/run.ts))                                                                                                       |
+| Packed consumer      | `pnpm build && node tools/packed-consumer.mjs` | Verifies packed ESM + CJS entrypoints and type declarations in a clean isolated consumer                                                                                                                                                                                               |
+
 ## Learn more
 
 - [Overview](docs/README.md): what the package guarantees, and Code Storage's
   facts it relies on.
 - [API reference](docs/api.md): every export.
+- [Contributor & agent conventions](AGENTS.md): architecture, security invariants, and workflow commands.
 
 Read limits are non-negative safe integers (zero permits only empty files).
 Invalid `readFile.maxBytes` fails with `invalid_argument` before any HTTP request,

@@ -62,6 +62,9 @@
     "check": "vibelang -b tsconfig.json && vibelang -p tsconfig.test.json --noEmit",
     "circular": "node ./tools/circular.mjs",
     "test": "vitest run",
+    "test:fuzz": "EFFECT_FUZZ=1 EFFECT_FUZZ_EXECUTIONS=1500 vitest run --no-coverage test/*.fuzz.test.ts",
+    "bench": "node bench/run.ts",
+    "formal": "cd formal && lake build",
     "coverage": "vitest --coverage"
   },
   "devDependencies": {
