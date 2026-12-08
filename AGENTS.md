@@ -21,6 +21,7 @@ Guidance for contributors and autonomous coding agents working in `smithersai/ef
 - `tools/lean-differential.ts` — Lean <-> TypeScript differential fuzzer over 7 targets.
 - `bench/run.ts` — reproducible microbenchmark harness: a 0-tolerance parity gate, then cold latency and interleaved warm samples (p50/p95/p99/IQR, ops/sec, MB/s).
 - `test/` — Vitest unit, browser-bundle, and fuzz suites (`*.fuzz.test.ts`): adversarial, and model-based (`ModelBased.fuzz.test.ts` checks on the production code the properties the proofs state).
+- `skills/effect-code-storage/SKILL.md` — the user-facing agent skill (install by packed tarball, entry point, offline example). `examples/offline-head.ts` — the offline, read-only example it embeds. `test/Skill.test.ts` fails when the skill, the README install path, the example or its output drift apart.
 - `.agents/uphill/` — Uphill metrics (`uphill.yaml`, `metrics/quality.mjs`), accepted baselines and targets (`uphill.baseline.yaml`), and the rules they imply (`rules.md`).
 
 ## Hard Engineering Invariants

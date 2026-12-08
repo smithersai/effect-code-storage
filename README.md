@@ -19,19 +19,69 @@ browser, a Worker, Node and Bun.
 
 ## Install
 
-Install the library with its matching peer dependencies.
+Version 0.1.0 is not on the npm registry yet:
+`https://registry.npmjs.org/@smthrs%2feffect-code-storage` answers 404, so a
+registry version in a manifest fails to install. Until the
+[release workflow](#release) runs, build the tarball from this repository and
+install it by path. You need Node 26.4 or later and pnpm 11.
+
+```sh
+git clone https://github.com/smithersai/effect-code-storage.git
+cd effect-code-storage
+pnpm install --frozen-lockfile
+pnpm build
+node tools/packed-consumer.mjs
+```
+
+The last command writes `artifacts/smthrs-effect-code-storage-0.1.0.tgz`,
+installs it in a clean temporary project, loads its ESM and CommonJS entry
+points, and runs the offline example below against it. Pack with pnpm, as that
+script does: pnpm applies `publishConfig.exports`, which points the entry at
+`dist/`.
+
+In your project, depend on the tarball by path, with the matching peer
+dependency:
 
 ```json
 {
+  "type": "module",
   "dependencies": {
-    "@smthrs/effect-code-storage": "0.1.0",
+    "@smthrs/effect-code-storage": "file:../effect-code-storage/artifacts/smthrs-effect-code-storage-0.1.0.tgz",
     "effect": "4.1.1"
   }
 }
 ```
 
+### Try it offline
+
+[`examples/offline-head.ts`](examples/offline-head.ts) reads a git remote's
+HEAD against a scripted `fetch`. It sends nothing to the network and needs no
+account, organization or signing key. Copy it into your project and run it:
+
+```sh
+node offline-head.ts
+```
+
+```text
+{"sha":"d0dd1f61b33d64e29d8bc1372a94ef6a2fee76a9","branch":"main"}
+```
+
+### Agent skill
+
+[`skills/effect-code-storage/SKILL.md`](skills/effect-code-storage/SKILL.md)
+gives a coding agent this install path, the entry point and the offline
+example. It ships in the package, and the skills CLI installs it from this
+repository:
+
+```sh
+npx skills add smithersai/effect-code-storage --skill effect-code-storage
+```
+
+### Credentials
+
 Code Storage needs an organization and a signing key: sign up, create the
 organization, and create a key on its Keys page. There is no anonymous access.
+`GitRemote` reads a public remote without one.
 
 ## Quickstart
 
@@ -65,7 +115,7 @@ Every number below is the output of the command beside it (the benchmark latenci
 | Pillar              | Command                                        | Result                                                                                                                                                                                                                                                                                 |
 | ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Typecheck and lint  | `pnpm check && pnpm circular && pnpm lint`     | Viblang typecheck, acyclic module graph, ESLint with `--max-warnings=0`, `dprint` formatting                                                                                                                                                                                           |
-| Tests and coverage  | `pnpm test`                                    | 491 tests pass, 1 skipped (the live round trip, which needs credentials); 100% branch, function, line and statement coverage on `src/`                                                                                                                                                 |
+| Tests and coverage  | `pnpm test`                                    | 497 tests pass, 1 skipped (the live round trip, which needs credentials); 100% branch, function, line and statement coverage on `src/`                                                                                                                                                 |
 | Lean 4 proofs       | `pnpm formal`                                  | 96 theorems in 10 modules ([`formal/CodeStorageFormal/`](formal/CodeStorageFormal/)); `#audit_proof` checks all 91 public theorems for standard axioms only; 0 `sorry`, 0 custom axioms, 0 warnings                                                                                    |
 | SMT-LIB2 proofs     | `pnpm verify:smt`                              | 18 theorems, 54 Z3 queries as expected (18 `unsat` proofs, 18 `sat` vacuity checks, 18 `sat` sensitivity checks); 22 source pins in [`model_pins.json`](verify/smt/model_pins.json); `--self-test` proves the drift guard fails closed on 5 pin-file mutations and 22 source mutations |
 | Differential oracle | `pnpm verify:differential`                     | 12,401 seeded vectors over 7 targets, 0 mismatches between the TypeScript implementation and the Lean models ([`tools/lean-differential.ts`](tools/lean-differential.ts))                                                                                                              |
@@ -73,7 +123,7 @@ Every number below is the output of the command beside it (the benchmark latenci
 | Safety audit        | `pnpm verify:safety`                           | [`SAFETY.md`](SAFETY.md): 50 scopes and 148 trust-boundary operations in 8 files, 0 drift; 31 scopes backed by a formal proof; 2 defects found and fixed                                                                                                                               |
 | Benchmarks          | `pnpm bench`                                   | Parity gate: 8,888 checks against independent references, 0 mismatches; then the table below                                                                                                                                                                                           |
 | Continuous metrics  | `npx uphill`                                   | Formal Verification 93, Safety Audit 98, Tests & Fuzzing 95, Footprint 91, Documentation 100 ([`.agents/uphill/`](.agents/uphill/uphill.yaml))                                                                                                                                         |
-| Packed consumer     | `pnpm build && node tools/packed-consumer.mjs` | Packed ESM and CJS entry points and type declarations load in a clean consumer                                                                                                                                                                                                         |
+| Packed consumer     | `pnpm build && node tools/packed-consumer.mjs` | Packed ESM and CJS entry points and type declarations load in a clean consumer, and the offline example runs against the tarball                                                                                                                                                       |
 
 What the proofs cover: `validBranch` confines a scoped guest to one ref and cannot inject a line or capability; `validRepo` cannot reach another repository's route; `negotiation` strips every `have` and admits only the branch tip; a pkt-line length reads back as written; `readAtMost` returns exactly the first `maxBytes` bytes however the network cuts the stream; `readPackets` copies each byte at most 3 times; a credentialed answer is read only for statuses 1 to 299; a token lives 300 seconds; a default remote URL never equals an ephemeral one.
 

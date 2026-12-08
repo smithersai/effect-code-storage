@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -41,6 +41,15 @@ try {
   for (const mode of ["module", "commonjs"]) {
     const load = mode === "module" ? "(s) => import(s)" : "(s) => require(s)"
     run(process.execPath, ["--input-type=" + mode, "-e", "const load = " + load + "; (async () => {" + checks + "})().catch(e => { console.error(e); process.exitCode = 1 })"], consumer)
+  }
+  // The documented offline example, run against the tarball as a consumer would: no network, account or key.
+  // `.mts` because this consumer's manifest declares no module type.
+  copyFileSync(join(root, "examples", "offline-head.ts"), join(consumer, "offline-head.mts"))
+  const printed = execFileSync(process.execPath, ["offline-head.mts"], { cwd: consumer, encoding: "utf8" })
+  const expected = JSON.stringify({ sha: "d0dd1f61b33d64e29d8bc1372a94ef6a2fee76a9", branch: "main" }) + "\n"
+  if (printed !== expected) throw Error(`The offline example printed ${JSON.stringify(printed)}`)
+  for (const shipped of ["examples/offline-head.ts", "skills/effect-code-storage/SKILL.md"]) {
+    readFileSync(join(consumer, "node_modules", "@smthrs", "effect-code-storage", shipped))
   }
 } finally {
   rmSync(consumer, { recursive: true, force: true })

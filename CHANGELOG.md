@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The README told readers to depend on registry version `0.1.0`, which npm
+  answers with 404. It now documents the build, pack and install-by-path route
+  that `tools/packed-consumer.mjs` runs.
 - `GitRemote.head` and `GitRemote.ref` with a credential report a browser's
   opaque redirect (status 0) as `unavailable`. They reported it as
   `invalid_response`, because the status gate was `status >= 300` alone.
@@ -31,6 +34,10 @@
 
 ### Added
 
+- `skills/effect-code-storage/SKILL.md`, an agent skill, and
+  `examples/offline-head.ts`, a read-only example that runs with no network,
+  account or key. Both ship in the package. `test/Skill.test.ts` and
+  `tools/packed-consumer.mjs` hold them to the real tarball and output.
 - `CodeStorage.CodeStorage`: the Code Storage client as a service, with
   `layer(credentials)` and `layerConfig` (`CODE_STORAGE_ORG`,
   `CODE_STORAGE_KEY`, `CODE_STORAGE_API_URL`).
