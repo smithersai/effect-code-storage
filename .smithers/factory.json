@@ -31,6 +31,14 @@
         "on": "manual",
         "flow": "deps-rebuild",
         "title": "Run effect drift, 100% coverage, and packed-consumer rebuild"
+      },
+      {
+        "on": "github.push",
+        "flow": "ci"
+      },
+      {
+        "on": "github.pull_request",
+        "flow": "ci"
       }
     ]
   },
@@ -42,7 +50,9 @@
       "featured": true,
       "kind": "ts",
       "path": ".smithers/workflows/gardening.ts",
-      "capabilities": ["sandbox:job"],
+      "capabilities": [
+        "sandbox:job"
+      ],
       "model": null,
       "modelInvocable": true,
       "flows": []
@@ -54,10 +64,13 @@
       "featured": true,
       "kind": "ts",
       "path": ".smithers/workflows/deps-rebuild.ts",
-      "capabilities": ["sandbox:job"],
+      "capabilities": [
+        "sandbox:job"
+      ],
       "model": null,
       "modelInvocable": true,
       "flows": []
     }
-  ]
+  ],
+  "hostedCi": 1
 }
