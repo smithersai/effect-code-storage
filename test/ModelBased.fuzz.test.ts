@@ -391,6 +391,11 @@ describe("model-based fuzz: the properties the proofs state, on the production c
     await Effect.runPromise(
       Effect.gen(function*() {
         const storage = yield* CodeStorage.CodeStorage
+        // A space also occurs in the fixed message. Test it independently of the seed.
+        sent = " "
+        const blank = yield* Effect.flip(storage.deleteRepo("org/repo"))
+        expect(blank.message).toBe("Code Storage deleteRepo failed: bad_request (400)")
+        expect(blank.unknownCode).toBeUndefined()
         for (let i = 0; i < cases; i++) {
           const length = rng.pick([0, 1, 2, 8, 30, 63, 64, 65, 90])
           sent = Array.from(
@@ -410,8 +415,12 @@ describe("model-based fuzz: the properties the proofs state, on the production c
           // Whatever was sent, what the error carries is an identifier, and none of the provider's free text.
           expect(failure.code).toMatch(/^[a-z][a-z0-9_]{0,63}$/)
           if (failure.unknownCode !== undefined) expect(failure.unknownCode).toMatch(/^[a-z][a-z0-9_]{0,63}$/)
-          expect(failure.message).not.toContain("secret")
-          if (/[^a-z0-9_]/.test(sent)) expect(failure.message).not.toContain(sent)
+          expect(failure.message).not.toContain("secret detail")
+          expect(failure.message).not.toContain("secret title")
+          if (!identifier) {
+            expect(failure.unknownCode).toBeUndefined()
+            expect(failure.message).toBe("Code Storage deleteRepo failed: bad_request (400)")
+          }
           if (identifier) passed++
           else refused++
         }
