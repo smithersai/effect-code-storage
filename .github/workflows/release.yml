@@ -28,7 +28,7 @@ jobs:
           path: artifacts
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: 26.10.0
+          node-version: 26.15.1
       - name: Publish the tested tarball using npm trusted publishing
         shell: bash
         env:
