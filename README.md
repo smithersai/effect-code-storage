@@ -47,7 +47,7 @@ dependency:
   "type": "module",
   "dependencies": {
     "@smthrs/effect-code-storage": "file:../effect-code-storage/artifacts/smthrs-effect-code-storage-0.1.0.tgz",
-    "effect": "4.1.1"
+    "effect": "4.1.1 || ^4.2.1"
   }
 }
 ```

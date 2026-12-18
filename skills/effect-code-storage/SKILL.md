@@ -18,7 +18,7 @@ import { CodeStorage, GitProxy, GitRemote } from "@smthrs/effect-code-storage"
 | `GitProxy`    | Proxy a guest's `git clone` read-only, adding the credential outside the guest                | Upstream's  |
 
 The package ships ESM and CommonJS builds, imports no Node built-in, and takes its transport from Effect's
-`HttpClient`. Its one peer dependency is `effect` 4.1.1.
+`HttpClient`. Its one peer dependency is `effect` 4.1.1 || ^4.2.1.
 
 ## Install
 
@@ -40,7 +40,7 @@ pnpm applies `publishConfig.exports`, which points the entry at `dist/`. Then de
   "type": "module",
   "dependencies": {
     "@smthrs/effect-code-storage": "file:../effect-code-storage/artifacts/smthrs-effect-code-storage-0.1.0.tgz",
-    "effect": "4.1.1"
+    "effect": "4.1.1 || ^4.2.1"
   }
 }
 ```
