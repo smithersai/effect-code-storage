@@ -34,6 +34,10 @@
 
 ### Added
 
+- `readDiff`: what a ref changed since it split from another, or in its own
+  commit, through `GET /api/repos/{repo}/diff`, in either ref namespace. The
+  answer is capped (`maxBytes`, 8 MiB by default) and lists the changes that
+  came without a patch.
 - `skills/effect-code-storage/SKILL.md`, an agent skill, and
   `examples/offline-head.ts`, a read-only example that runs with no network,
   account or key. Both ship in the package. `test/Skill.test.ts` and
