@@ -2,19 +2,19 @@
 
 This document is the CI-enforced safety audit of `@smthrs/effect-code-storage`. The package holds an organization's signing key, mints tokens, attaches credentials to requests, and proxies git for sandboxes that must not see those credentials. Every operation in `src/` that touches one of those trust boundaries is listed here with the proofs that back it. [`scripts/check-safety-audit.py`](scripts/check-safety-audit.py) scans `src/` and fails CI when this file and the source disagree by a single operation.
 
-<!-- SAFETY_AUDIT_STATS: files=8 scopes=50 operations=148 fv=31 fuzz=50 test=50 arg=50 -->
+<!-- SAFETY_AUDIT_STATS: files=8 scopes=51 operations=151 fv=32 fuzz=51 test=51 arg=51 -->
 
 ## Summary
 
 | Measure                                                     | Audited and enforced |
 | ----------------------------------------------------------- | -------------------: |
 | Production files scanned (`src/**/*.ts`)                    |                    8 |
-| Audited `(file, scope)` entries                             |                   50 |
-| Tracked trust-boundary operations                           |                  148 |
-| Scopes backed by Tier 1 formal verification (`[FV]`)        |        31 / 50 (62%) |
-| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       50 / 50 (100%) |
-| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       50 / 50 (100%) |
-| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       50 / 50 (100%) |
+| Audited `(file, scope)` entries                             |                   51 |
+| Tracked trust-boundary operations                           |                  151 |
+| Scopes backed by Tier 1 formal verification (`[FV]`)        |        32 / 51 (63%) |
+| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       51 / 51 (100%) |
+| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       51 / 51 (100%) |
+| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       51 / 51 (100%) |
 | Defects found by this audit and fixed with regression tests |                    2 |
 
 The linter recomputes the first seven rows from the source and from the registry below; the `SAFETY_AUDIT_STATS` comment above must equal its result.
@@ -86,6 +86,7 @@ The linter also bans, anywhere in `src/`: module-level `let` or `var`, `eval`, `
 - **`make.observe`** — `error:1, telemetry:2` — [FV] `formal/CodeStorageFormal/Repo.lean` (validRepo_no_escape_segments, validRepo_validUtf16) · [FUZZ] `test/ScopedGitAdversarial.fuzz.test.ts`, `tools/lean-differential.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] Every operation enters here. `validRepo` runs inside the suspended effect, before anything signs or sends. The counter's attributes are the operation and an outcome code; the span names the repository only. No token, query or body is an attribute.
 - **`make.pullUpstream`** — `net:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] POST to the repository's `/upstream/pull` route through `send` with `git:write` for that name only. It sends no body and reads none.
 - **`make.read`** — `telemetry:1` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_bytes, readAtMost_length_le) · [FUZZ] `test/ModelBased.fuzz.test.ts` · [TEST] `test/Bounded.test.ts`, `test/CodeStorage.test.ts` · [ARG] Wraps the body stream in `readAtMost` with the caller's cap. Its only telemetry is a byte count per chunk by operation, so no content is recorded.
+- **`make.readDiff`** — `error:1, net:1, url:1` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_length_le) · [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/ReadDiff.test.ts`, `test/RequestFailures.test.ts` · [ARG] GET the repository's diff route through `send` with `git:read`. An invalid cap fails before any request. Refs and paths travel as query parameters that `setUrlParams` encodes, never as path text. `readJson` reads the answer under the caller's cap, 8 MiB by default, and an answer over it is `too_large`, never a partial diff.
 - **`make.readFile`** — `decode:1, error:4, net:1, url:1` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_complete), `verify/smt/proofs/read_file_two_level_cap.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `test/CodeStorageWave10.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] An invalid `maxBytes` fails before any request. A declared length over the cap is refused unread. Otherwise the body is read through `readAtMost` and refused when truncated, so success means the whole file fits the cap even when `Content-Length` is absent or wrong.
 - **`make.readJson`** — `decode:2, error:3` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_length_le) · [FUZZ] `test/CodeStorageWave10.fuzz.test.ts`, `test/CodeStorage.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] A JSON answer is capped at 8 MiB before decoding. A truncated body is `invalid_response`, never a partial parse. A schema failure maps to `invalid_response` with the parse error discarded, so no response text enters the error.
 - **`make.send`** — `cred:3, error:2, net:1, redirect:2` — [FV] `formal/CodeStorageFormal/Client.lean` (sendOutcome_success_iff, sendOutcome_redirect_iff, token_lifetime), `verify/smt/proofs/credentialed_status_gate_partition.smt2`, `verify/smt/proofs/token_expiry_window.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `tools/lean-differential.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] The only place a bearer token is attached. Each request signs a fresh token for one repository with the caller's scopes and a 300 second life, sends it in `Authorization` under `withoutRedirects`, and refuses a 3xx or an opaque status 0 as `redirect`, so the token reaches only the configured origin. A transport failure's cause is discarded.

@@ -6,7 +6,8 @@
  * commits read through a small HTTP API. This module is a client for the part
  * of that API a host needs to import a public GitHub repository and browse
  * it: create a repository with an upstream, start its sync, list its files,
- * read a file, list commits, list its branches and tags, and retire a repository.
+ * read a file, list commits, compare two refs, list its branches and tags, and
+ * retire a repository.
  *
  * - Every request carries its own ES256 JWT, signed with WebCrypto by the
  *   organization's key: one repository, only the scope the call needs, five
@@ -66,6 +67,7 @@ export type Operation =
   | "listBranches"
   | "listTags"
   | "createBranch"
+  | "readDiff"
 
 /**
  * A Code Storage call that failed.
@@ -76,7 +78,7 @@ export type Operation =
  *   this client's: `transport` (no answer), `invalid_response` (an answer it
  *   couldn't read), `redirect` (a 3xx answer, which the client never follows:
  *   following would send the token to an origin the host never named),
- *   `too_large` (a file over `maxBytes`), `invalid_argument` (a malformed
+ *   `too_large` (a file or diff over `maxBytes`), `invalid_argument` (a malformed
  *   repository name or invalid read limit) and `invalid_key` (the key didn't
  *   import). A code the docs don't list becomes the status's generic code, as
  *   the docs say to treat it.
@@ -104,7 +106,8 @@ export class CodeStorageError extends Schema.TaggedError<CodeStorageError>()(
       "listCommits",
       "listBranches",
       "listTags",
-      "createBranch"
+      "createBranch",
+      "readDiff"
     ]),
     code: Schema.String,
     status: Schema.optional(Schema.Number),
@@ -490,6 +493,96 @@ export interface CreatedBranch {
 }
 
 /**
+ * What to compare. With `base`, the diff starts at the merge base of `base` and
+ * `ref`, as `git diff base...ref` does: only what `ref` changed since the two
+ * split. Without it, `ref`'s commit is compared with its parent.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface ReadDiffOptions {
+  /** The branch, tag or commit whose changes to read. */
+  readonly ref: string
+  /** Namespace of `ref`; omitted means the default namespace. */
+  readonly namespace?: RefNamespace | undefined
+  /** The branch, tag or commit to compare against; omitted means `ref`'s parent. */
+  readonly base?: string | undefined
+  /** Namespace of `base`; omitted means the default namespace. */
+  readonly baseNamespace?: RefNamespace | undefined
+  /** Files or directories to keep; omitted or empty means every change. */
+  readonly paths?: ReadonlyArray<string> | undefined
+  /**
+   * Makes the files' `patch`es, joined in order, a patch `git apply` accepts on
+   * the base. Off, Code Storage suppresses whitespace changes for review.
+   */
+  readonly gitApply?: boolean | undefined
+  /**
+   * The most the answer may be, in bytes of JSON (default 8 MiB). A non-negative
+   * safe integer; invalid caps fail with invalid_argument before HTTP.
+   */
+  readonly maxBytes?: number | undefined
+}
+
+/**
+ * A changed file without its patch: git's status letter as sent (`A`, `M`,
+ * `D`, `R`, `C` or `T`), its size in bytes, and `oldPath` when Code Storage
+ * sent one, as it does for a rename.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface ChangedFile {
+  readonly path: string
+  readonly oldPath: string | undefined
+  readonly state: string
+  readonly size: number
+}
+
+/**
+ * A changed file with its raw unified diff and its line counts.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface FileDiff extends ChangedFile {
+  readonly patch: string
+  readonly additions: number
+  readonly deletions: number
+}
+
+/**
+ * How much a diff changes, over all its files.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface DiffStats {
+  readonly files: number
+  readonly additions: number
+  readonly deletions: number
+}
+
+/**
+ * A diff: the commit `ref` resolved to, the commit `base` resolved to and the
+ * merge base it starts at (both `undefined` without a `base`), its totals, the
+ * files with a patch, and the size of the answer in bytes. `omitted` lists the
+ * changes Code Storage sent no patch for, by size or file type: a review that
+ * skips them, or a patch built from `files` alone, is incomplete.
+ *
+ * @category models
+ * @since 0.2.0
+ */
+export interface Diff {
+  readonly sha: string
+  readonly baseSha: string | undefined
+  readonly mergeBaseSha: string | undefined
+  readonly stats: DiffStats
+  readonly files: ReadonlyArray<FileDiff>
+  readonly omitted: ReadonlyArray<ChangedFile>
+  readonly bytesRead: number
+}
+
+/**
  * The calls, each failing with a {@link CodeStorageError}.
  *
  * - `createRepo`: creates a repository, mirroring `github` when given.
@@ -505,6 +598,8 @@ export interface CreatedBranch {
  * - `createBranch`: creates a branch at the commit another ref names, with no
  *   clone and no push. A branch that exists fails with `conflict`, unless
  *   `force` moves it there.
+ * - `readDiff`: what a ref changed since it split from another, or in its own
+ *   commit, with no clone.
  *
  * @category services
  * @since 0.1.0
@@ -538,6 +633,14 @@ export interface Client {
    * @since 0.2.0
    */
   readonly createBranch: (repo: string, options: CreateBranchOptions) => Effect.Effect<CreatedBranch, CodeStorageError>
+  /**
+   * Reads what `options.ref` changed, with a `git:read` token for the
+   * repository: `GET /api/repos/<repo>/diff`. An answer over `maxBytes` fails
+   * `too_large`, read no further than the cap, never a partial diff.
+   *
+   * @since 0.2.0
+   */
+  readonly readDiff: (repo: string, options: ReadDiffOptions) => Effect.Effect<Diff, CodeStorageError>
   /**
    * The repository's git remote for reading, with a `git:read` token as its
    * credential: `https://<org>.code.storage/<repo>.git` (on
@@ -712,11 +815,40 @@ const CreatedBranchJson = Schema.fromJsonString(Schema.Struct({
   target_branch: Schema.String,
   commit_sha: Schema.optional(Schema.String)
 }))
+const changedFileJson = {
+  path: Schema.String,
+  old_path: Schema.optional(Schema.String),
+  state: Schema.String,
+  bytes: Schema.Number
+}
+const DiffJson = Schema.fromJsonString(Schema.Struct({
+  sha: Schema.String,
+  base_sha: Schema.optional(Schema.String),
+  merge_base_sha: Schema.optional(Schema.String),
+  stats: Schema.Struct({ files: Schema.Number, additions: Schema.Number, deletions: Schema.Number }),
+  files: Schema.Array(Schema.Struct({
+    ...changedFileJson,
+    raw: Schema.String,
+    additions: Schema.Number,
+    deletions: Schema.Number
+  })),
+  filtered_files: Schema.Array(Schema.Struct(changedFileJson))
+}))
 const TagsJson = Schema.fromJsonString(Schema.Struct({
   tags: Schema.Array(Schema.Struct({ name: Schema.String, sha: Schema.String })),
   has_more: Schema.Boolean,
   next_cursor: Schema.optional(Schema.String)
 }))
+
+/** Code Storage sends an empty string for a commit or path that doesn't apply. */
+const present = (value: string | undefined): string | undefined => (value === "" ? undefined : value)
+
+const changedFile = (file: {
+  readonly path: string
+  readonly old_path?: string | undefined
+  readonly state: string
+  readonly bytes: number
+}): ChangedFile => ({ path: file.path, oldPath: present(file.old_path), state: file.state, size: file.bytes })
 
 const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError, HttpClient.HttpClient> =>
   Effect.gen(function*() {
@@ -784,21 +916,22 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         return response
       })
 
-    /** A JSON answer, decoded by `schema`, and the size of its body in bytes. */
+    /** A JSON answer, decoded by `schema`, and the size of its body in bytes. One over the cap fails with its code. */
     const readJson = <S extends Schema.Codec<unknown, string>>(
       operation: Operation,
       response: HttpClientResponse.HttpClientResponse,
-      schema: S
+      schema: S,
+      cap: { readonly maxBytes: number; readonly code: string } = { maxBytes: maxJsonBytes, code: "invalid_response" }
     ): Effect.Effect<
       { readonly body: S["Type"]; readonly bytesRead: number },
       CodeStorageError,
       S["DecodingServices"]
     > =>
-      read(operation, response, maxJsonBytes).pipe(
+      read(operation, response, cap.maxBytes).pipe(
         Effect.mapError(() => new CodeStorageError({ operation, code: "transport", status: response.status })),
         Effect.flatMap(({ bytes, truncated }) =>
           truncated ?
-            Effect.fail(new CodeStorageError({ operation, code: "invalid_response", status: response.status })) :
+            Effect.fail(new CodeStorageError({ operation, code: cap.code, status: response.status })) :
             Schema.decodeUnknownEffect(schema)(decoder.decode(bytes)).pipe(
               Effect.map((body) => ({ body, bytesRead: bytes.length })),
               Effect.mapError(() =>
@@ -1085,6 +1218,48 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                 createdAt: branch.created_at
               })),
               nextCursor: yield* nextCursor("listBranches", response.status, page),
+              bytesRead
+            }
+          })
+        ),
+
+      readDiff: (repo, options) =>
+        observe(
+          "readDiff",
+          repo,
+          Effect.gen(function*() {
+            const maxBytes = options.maxBytes ?? maxJsonBytes
+            if (!isReadLimit(maxBytes)) {
+              return yield* new CodeStorageError({ operation: "readDiff", code: "invalid_argument" })
+            }
+            const request = HttpClientRequest.get(url(repo, "/diff")).pipe(
+              HttpClientRequest.setUrlParams({
+                ...params({
+                  ref: options.ref,
+                  ref_is_ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                  base_ref: options.base,
+                  base_is_ephemeral: options.baseNamespace === undefined
+                    ? undefined
+                    : options.baseNamespace === "ephemeral",
+                  git_apply_compatible: options.gitApply
+                }),
+                path: options.paths ?? []
+              })
+            )
+            const response = yield* send("readDiff", repo, ["git:read"], request)
+            const { body, bytesRead } = yield* readJson("readDiff", response, DiffJson, { maxBytes, code: "too_large" })
+            return {
+              sha: body.sha,
+              baseSha: present(body.base_sha),
+              mergeBaseSha: present(body.merge_base_sha),
+              stats: body.stats,
+              files: body.files.map((file) => ({
+                ...changedFile(file),
+                patch: file.raw,
+                additions: file.additions,
+                deletions: file.deletions
+              })),
+              omitted: body.filtered_files.map(changedFile),
               bytesRead
             }
           })

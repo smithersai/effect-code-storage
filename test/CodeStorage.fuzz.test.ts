@@ -211,7 +211,7 @@ const testPem = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" })
   .toString()
 
 describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants", () => {
-  it("CodeStorage exercises createRepo, deleteRepo, pullUpstream, listFiles, readFile, streamFile, listCommits, listBranches, listTags, createBranch, gitRemote & error mapping", async () => {
+  it("CodeStorage exercises createRepo, deleteRepo, pullUpstream, listFiles, readFile, streamFile, listCommits, listBranches, listTags, createBranch, readDiff, gitRemote & error mapping", async () => {
     const arb = Arbitrary.schema(
       Schema.Struct({
         op: Schema.Literals([
@@ -225,6 +225,7 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
           "listBranches",
           "listTags",
           "createBranch",
+          "readDiff",
           "gitRemote"
         ]),
         status: Schema.Literals([200, 201, 204, 400, 401, 403, 404, 409, 413, 429, 500, 503]),
@@ -340,6 +341,22 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                   )
                 )
               }
+              if (op === "readDiff") {
+                return Effect.succeed(
+                  HttpClientResponse.fromWeb(
+                    req,
+                    new Response(
+                      JSON.stringify({
+                        sha: "a".repeat(40),
+                        stats: { files: 0, additions: 0, deletions: 0, changes: 0 },
+                        files: [],
+                        filtered_files: []
+                      }),
+                      { status: 200, headers }
+                    )
+                  )
+                )
+              }
               return Effect.succeed(
                 HttpClientResponse.fromWeb(
                   req,
@@ -385,6 +402,8 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                 ? cs.listBranches(repo, { limit: 10 })
                 : op === "listTags"
                 ? cs.listTags(repo, { limit: 10 })
+                : op === "readDiff"
+                ? cs.readDiff(repo, { ref: "feat", base: "main" })
                 : cs.createBranch(repo, { branch: "feat", from: "main" })
 
               const res = yield* Effect.result(call)
