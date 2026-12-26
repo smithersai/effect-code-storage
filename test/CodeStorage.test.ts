@@ -966,3 +966,176 @@ describe("streamFile and concurrent isolation", () => {
     expect(byRepo.get("github/o/repo-c")).toEqual(["repo:write"])
   })
 })
+
+type Page = { readonly nextCursor?: string | undefined }
+type ListCase = {
+  readonly operation: string
+  readonly body: Record<string, unknown>
+  readonly list: (client: CodeStorage.Client) => Effect.Effect<Page, CodeStorage.CodeStorageError>
+}
+
+const listCases: ReadonlyArray<ListCase> = [
+  {
+    operation: "listFiles",
+    body: { ref: "main", paths: [], entries: [] },
+    list: (client) => client.listFiles("r")
+  },
+  { operation: "listTags", body: { tags: [] }, list: (client) => client.listTags("r") },
+  { operation: "listBranches", body: { branches: [] }, list: (client) => client.listBranches("r") },
+  { operation: "listCommits", body: { commits: [] }, list: (client) => client.listCommits("r") }
+]
+
+describe.each(listCases)("$operation next_cursor", ({ operation, body, list }) => {
+  test("has_more with an empty cursor is invalid_response", async () => {
+    const h = harness()
+    h.faults.push(Response.json({ ...body, has_more: true, next_cursor: "" }))
+    expect(await h.fail(list)).toMatchObject({ operation, code: "invalid_response", status: 200 })
+  })
+
+  test.each([
+    ["opaque", " a+/=%2F&?\"\\é🙂 "],
+    ["whitespace-only", " "],
+    ["legitimate U+FFFD", "a\uFFFDb"]
+  ])("has_more with a nonempty cursor passes it unchanged: %s", async (_name, cursor) => {
+    const h = harness()
+    h.faults.push(Response.json({ ...body, has_more: true, next_cursor: cursor }))
+    expect((await h.run(list)).nextCursor).toBe(cursor)
+  })
+
+  test.each(["", "ignored"])("without has_more, next_cursor %j is ignored", async (cursor) => {
+    const h = harness()
+    h.faults.push(Response.json({ ...body, has_more: false, next_cursor: cursor }))
+    expect((await h.run(list)).nextCursor).toBeUndefined()
+  })
+
+  test("an invalid UTF-8 octet in the cursor is invalid_response", async () => {
+    const h = harness()
+    const json = JSON.stringify({ ...body, has_more: true, next_cursor: "a~b" })
+    // Swap the only "~" for 0xff, which never occurs in UTF-8; the JSON around it stays well formed.
+    const bytes = Uint8Array.from(new TextEncoder().encode(json), (byte) => (byte === 0x7e ? 0xff : byte))
+    h.faults.push(new Response(bytes, { headers: { "content-type": "application/json" } }))
+    expect(await h.fail(list)).toMatchObject({ operation, code: "invalid_response", status: 200 })
+  })
+})
+
+describe("Retry-After parsing", () => {
+  const retryAfter = async (value: string) => {
+    const h = harness()
+    h.faults.push(new Response(null, { status: 429, headers: { "retry-after": value } }))
+    return (await h.fail((client) => client.listFiles("r"))).retryAfterMillis
+  }
+
+  /** One instant in each grammar of RFC 9110 section 5.6.7. */
+  const httpDates = (at: Date) => {
+    const imf = at.toUTCString()
+    const [, day, month, year, time] = imf.split(" ") as [string, string, string, string, string]
+    const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long", timeZone: "UTC" }).format(at)
+    return {
+      imf,
+      rfc850: `${weekday}, ${day}-${month}-${year.slice(-2)} ${time} GMT`,
+      asctime: `${imf.slice(0, 3)} ${month} ${String(Number(day)).padStart(2, " ")} ${time} ${year}`
+    }
+  }
+
+  test.each([
+    "Tue, 06 Nov 1994 08:49:37 GMT",
+    "Fri, 01 Nop 1999 00:00:00 GMT",
+    "Thu, 01 Jan 2099 00:60:00 GMT",
+    "Thu, 01 Jan 2099 00:00:61 GMT",
+    "-1",
+    "+3",
+    "1.5",
+    "1e3",
+    "0x10",
+    "1 2",
+    "3, 5",
+    "2099-01-01",
+    "2099-01-01T00:00:00Z",
+    "01/01/2099",
+    "Sun, 31 Feb 2099 00:00:00 GMT",
+    "Thu, 01 Jan 2099 24:00:00 GMT",
+    "Thu, 01 Jan 2099 00:00:00 +0000"
+  ])("ignores malformed value %j", async (value) => {
+    expect(await retryAfter(value)).toBeUndefined()
+  })
+
+  test.each([
+    ["the first unsafe product", "9007199254741"],
+    ["an unsafe integer", "9007199254740993"],
+    ["a value that overflows to Infinity", "9".repeat(400)]
+  ])("ignores %s", async (_, value) => {
+    expect(await retryAfter(value)).toBeUndefined()
+  })
+
+  test.each([
+    ["0", 0],
+    ["003", 3000],
+    ["120", 120_000],
+    ["2099", 2_099_000],
+    ["9007199254740", 9_007_199_254_740_000]
+  ])("reads %s as delta-seconds", async (value, expected) => {
+    const millis = await retryAfter(value)
+    expect(millis).toBe(expected)
+    expect(Number.isSafeInteger(millis)).toBe(true)
+  })
+
+  test.each(["imf", "rfc850", "asctime"] as const)("reads a future %s date as UTC", async (format) => {
+    const millis = await retryAfter(httpDates(new Date(Date.now() + 60_000))[format])
+    expect(millis).toBeGreaterThan(50_000)
+    expect(millis).toBeLessThanOrEqual(60_000)
+  })
+
+  test.each([
+    "Sun, 06 Nov 1994 08:49:37 GMT",
+    "Sunday, 06-Nov-94 08:49:37 GMT",
+    "Sun Nov  6 08:49:37 1994"
+  ])("floors past date %j at zero", async (value) => {
+    expect(await retryAfter(value)).toBe(0)
+  })
+})
+
+/** What a client exposes after decoding gzip but keeping the wire headers. */
+const decodedGzip = (body: Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>, compressedLength: number) =>
+  new Response(body, {
+    headers: { "content-encoding": "gzip", "content-length": String(compressedLength) }
+  })
+
+test("a decoded file within the cap is read whole when its compressed length is over the cap", async () => {
+  const h = harness()
+  h.faults.push(decodedGzip(README, 31))
+  const file = await h.run((client) => client.readFile("r", { path: "README.md", maxBytes: README.length }))
+  expect(file.bytes).toEqual(README)
+})
+
+test.each([100, 5000])(
+  "decoded output over the cap fails too_large without a size (compressed length %i)",
+  async (compressedLength) => {
+    const h = harness()
+    h.faults.push(decodedGzip(longBody(1024 * 1024), compressedLength))
+    const error = await h.fail((client) => client.readFile("r", { path: "big.txt", maxBytes: 1000 }))
+    expect(error).toMatchObject({ operation: "readFile", code: "too_large", status: 200 })
+    expect(error.size).toBeUndefined()
+  }
+)
+
+test.each([undefined, "identity", "Identity"])(
+  "an identity body over the cap is refused before reading (Content-Encoding: %s)",
+  async (encoding) => {
+    const h = harness()
+    let pulled = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled = true
+        controller.enqueue(new Uint8Array(1))
+        controller.close()
+      }
+    }, { highWaterMark: 0 })
+    const headers = new Headers({ "content-length": "2048" })
+    if (encoding !== undefined) headers.set("content-encoding", encoding)
+    h.faults.push(new Response(body, { headers }))
+
+    const error = await h.fail((client) => client.readFile("r", { path: "big.bin", maxBytes: 1024 }))
+    expect(error).toMatchObject({ code: "too_large", status: 200, size: 2048 })
+    expect(pulled).toBe(false)
+  }
+)

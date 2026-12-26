@@ -114,6 +114,32 @@ theorem readAtMost_complete {α : Type} (max : Nat) (cs : List (List α))
   refine ⟨?_, hle⟩
   rw [readAtMost_bytes max cs [] (Nat.zero_le _), List.nil_append, take_all _ _ hle]
 
+/-- A file is rejected early only when the declared length measures the same bytes
+    as the body. For a coded response the bounded stream decides on its own. -/
+def acceptsFile {α : Type} (identity : Bool) (declared : Option Nat)
+    (max : Nat) (cs : List (List α)) : Prop :=
+  (identity = true → ∀ n, declared = some n → n ≤ max) ∧ (readAtMost max cs []).2 = false
+
+theorem encoded_file_acceptance {α : Type} (declared : Option Nat)
+    (max : Nat) (cs : List (List α)) :
+    acceptsFile false declared max cs ↔ cs.flatten.length ≤ max := by
+  constructor
+  · intro h
+    exact (readAtMost_complete max cs h.2).2
+  · intro h
+    refine ⟨by simp, ?_⟩
+    cases heq : (readAtMost max cs []).2 with
+    | false => rfl
+    | true =>
+      have hgt := (readAtMost_truncated max cs [] (Nat.zero_le _)).mp heq
+      rw [List.nil_append] at hgt
+      omega
+
+theorem accepted_file_is_whole {α : Type} {identity : Bool} {declared : Option Nat}
+    {max : Nat} {cs : List (List α)} (h : acceptsFile identity declared max cs) :
+    (readAtMost max cs []).1 = cs.flatten :=
+  (readAtMost_complete max cs h.2).1
+
 /-- One chunk through `readPackets`' budget (`src/internal/bounded.ts`): the bytes kept and whether
     the chunk passed the cap. -/
 def budgetKept (max read chunk : Nat) : Nat :=

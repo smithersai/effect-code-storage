@@ -653,36 +653,40 @@ def theorems() -> List[Theorem]:
     file_decls = [
         "(declare-const max Int)", "(declare-const declared Int)", "(declare-const hasDeclared Bool)",
         "(declare-const actual Int)",
-        "(define-fun refusedEarly () Bool (and hasDeclared (> declared max)))",
+        "(declare-const identity Bool)",
+        "(define-fun refusedEarly () Bool (and identity hasDeclared (> declared max)))",
         "(define-fun kept () Int (ite (> actual max) max actual))",
         "(define-fun truncated () Bool (> actual max))",
         "(define-fun success () Bool (and (not refusedEarly) (not truncated)))",
     ]
+    require_literal(pin_key(CODE_STORAGE, "readFile"), 'encoding === undefined || encoding === "identity"')
     require_literal(pin_key(CODE_STORAGE, "readFile"), "if (declared > options.maxBytes)")
     require_literal(pin_key(CODE_STORAGE, "readFile"), "if (truncated)")
     out.append(Theorem(
         name="read_file_two_level_cap",
         doc=(
-            "readFile refuses a file whose Content-Length passes maxBytes before reading it, then reads\n"
+            "readFile checks Content-Length early only on identity responses, then reads\n"
             "the body through readAtMost and refuses it when truncated. readAtMost keeps\n"
             "min(actual, maxBytes) bytes and reports truncation exactly when actual > maxBytes\n"
             "(proved in formal/CodeStorageFormal/Bounded.lean). `declared` is whatever the server\n"
             "claimed, or absent; nothing ties it to `actual`.\n"
             "Claim: a successful read returns the whole body and it fits maxBytes, even when\n"
-            "Content-Length is missing or lies."
+            "Content-Length is missing or lies. Coded responses succeed exactly when the decoded body fits."
         ),
         logic="QF_LIA",
         sources=[pin_key(CODE_STORAGE, "readFile"), pin_key(BOUNDED, "readAtMost"), pin_key(BOUNDED, "isReadLimit")],
         decls=file_decls,
         hyps=["(>= max 0)", f"(<= max {MAX_SAFE})", "(>= actual 0)"],
-        claim="(=> success (and (= kept actual) (<= kept max)))",
+        claim="(and (=> success (and (= kept actual) (<= kept max))) "
+              "(=> (not identity) (= success (<= actual max))))",
         sensitivity=Variant(
             change="the truncation check is dropped, so a lying Content-Length returns a cut file.",
-            decls=file_decls[:7] + ["(define-fun success () Bool (not refusedEarly))"],
+            decls=file_decls[:-1] + ["(define-fun success () Bool (not refusedEarly))"],
         ),
     ))
 
     require_literal(pin_key(CODE_STORAGE, "retryAfterMillis"), "Math.max(0, at - now)")
+    require_literal(pin_key(CODE_STORAGE, "retryAfterMillis"), "Number.isSafeInteger(millis)")
     retry_decls = [
         "(declare-const isDelta Bool)", "(declare-const seconds Int)", "(declare-const at Int)",
         "(declare-const now Int)",
@@ -692,15 +696,16 @@ def theorems() -> List[Theorem]:
         name="retry_after_millis_non_negative",
         doc=(
             "retryAfterMillis turns `Retry-After` into milliseconds from now: digits (so a non-negative\n"
-            "count of seconds) times 1000, or an HTTP date minus the clock, floored at 0.\n"
-            "Claim: the delay is never negative, so a retry schedule built on it never sleeps a\n"
+            "count of seconds) times 1000 if safe, or a parsed HTTP date minus the clock, floored at 0.\n"
+            "Claim: given a valid input, the returned delay is safe and nonnegative. The policy never gets a\n"
             "negative time, even for a date in the past."
         ),
         logic="QF_LIA",
         sources=[pin_key(CODE_STORAGE, "retryAfterMillis")],
         decls=retry_decls,
-        hyps=["(>= seconds 0)"],
-        claim="(>= result 0)",
+        hyps=["(>= seconds 0)", f"(=> isDelta (<= (* seconds 1000) {MAX_SAFE}))",
+              "(>= now 0)", "(<= at 8640000000000000)"],
+        claim=f"(and (>= result 0) (<= result {MAX_SAFE}))",
         sensitivity=Variant(
             change="the `Math.max(0, ...)` floor is dropped, so a date in the past is a negative delay.",
             decls=retry_decls[:4] + ["(define-fun result () Int (ite isDelta (* seconds 1000) (- at now)))"],
@@ -828,6 +833,8 @@ LEAN_MODELED: Dict[str, str] = {
     pin_key(SCOPED, "validBranch"): "formal/CodeStorageFormal/Branch.lean",
     pin_key(SCOPED, "negotiation"): "formal/CodeStorageFormal/Negotiation.lean",
     pin_key(SCOPED, "packet"): "formal/CodeStorageFormal/PktLine.lean",
+    pin_key(CODE_STORAGE, "nextCursor"): "formal/CodeStorageFormal/Client.lean",
+    pin_key(CODE_STORAGE, "readFile"): "formal/CodeStorageFormal/Bounded.lean",
     pin_key(CODE_STORAGE, "validRepo"): "formal/CodeStorageFormal/Repo.lean",
     pin_key(CODE_STORAGE, "gitRemote"): "formal/CodeStorageFormal/Client.lean",
     pin_key(CODE_STORAGE, "problemCode"): "formal/CodeStorageFormal/Client.lean",

@@ -187,4 +187,30 @@ theorem remote_namespaces_disjoint (p q : List CodeUnit) (hp : ∀ c ∈ p, c �
   · revert h
     decide
 
+/-- A page ends, returns an opaque cursor, or fails decoding. -/
+inductive CursorStep where
+  | done
+  | more (value : String)
+  | invalid
+  deriving DecidableEq
+
+def pageStep (more : Bool) (cursor : Option String) : CursorStep :=
+  if more then
+    match cursor with
+    | none => .invalid
+    | some c => if c = "" then .invalid else .more c
+  else .done
+
+theorem cursor_nonempty_iff (more : Bool) (cursor : Option String) (c : String) :
+    pageStep more cursor = .more c ↔ more = true ∧ cursor = some c ∧ c ≠ "" := by
+  cases more <;> cases cursor <;> simp [pageStep]
+  split <;> simp_all
+  intro h
+  subst c
+  assumption
+
+theorem continuation_requires_cursor (cursor : Option String) :
+    pageStep true cursor = .invalid ↔ cursor = none ∨ cursor = some "" := by
+  cases cursor <;> simp [pageStep]
+
 end CodeStorageFormal

@@ -657,14 +657,47 @@ const problemCode = (text: string): string | undefined =>
     onSome: ({ code }) => (/^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : undefined)
   })
 
-/** `Retry-After` as milliseconds from now: delta-seconds or an HTTP date. */
-const retryAfterMillis = (value: string | undefined, now: number): number | undefined => {
-  if (value === undefined) return undefined
-  if (/^\d+$/.test(value.trim())) return Number(value.trim()) * 1000
-  const at = Date.parse(value)
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+/** Parse the three HTTP date forms in UTC. Date.parse alone also accepts inputs like "-1" as dates. */
+const httpDate = (text: string, now: number): number | undefined => {
+  const parts = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d\d) ([A-Z][a-z]{2}) (\d{4}) (\d\d:\d\d:\d\d) GMT$/.exec(text)
+    ?? /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d\d)-([A-Z][a-z]{2})-(\d\d) (\d\d:\d\d:\d\d) GMT$/
+      .exec(text)
+  const legacy = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ( [1-9]|\d\d) (\d\d:\d\d:\d\d) (\d{4})$/.exec(text)
+  if (parts === null && legacy === null) return undefined
+  const [, weekday, day, month, year, time] = parts ?? ["", legacy![1], legacy![3], legacy![2], legacy![5], legacy![4]]
+  const index = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(month!)
+  const hour = Number(time!.slice(0, 2))
+  const minute = Number(time!.slice(3, 5))
+  const second = Number(time!.slice(6))
+  if (index < 0 || hour > 23 || minute > 59 || second > 60) return undefined
+  const stamp = new Date(0)
+  let fullYear = Number(year)
+  if (year!.length === 2) {
+    // RFC 9110 §5.6.7 resolves obsolete two-digit years against a moving 50-year horizon.
+    const limit = new Date(now)
+    limit.setUTCFullYear(limit.getUTCFullYear() + 50)
+    fullYear += Math.floor(limit.getUTCFullYear() / 100) * 100
+    if (Date.UTC(fullYear, index, Number(day), hour, minute, second) > limit.getTime()) fullYear -= 100
+  }
+  stamp.setUTCFullYear(fullYear, index, Number(day))
+  if (stamp.getUTCMonth() !== index) return undefined
+  if (stamp.toUTCString().slice(0, 3) !== weekday!.slice(0, 3)) return undefined
+  return stamp.setUTCHours(hour, minute, second)
 }
 
+/** Ignore malformed or unrepresentable delays so callers can apply their normal backoff. */
+const retryAfterMillis = (value: string | undefined, now: number): number | undefined => {
+  if (value === undefined) return undefined
+  const text = value.trim()
+  if (/^\d+$/.test(text)) {
+    const millis = Number(text) * 1000
+    return Number.isSafeInteger(millis) ? millis : undefined
+  }
+  const at = httpDate(text, now)
+  return at === undefined ? undefined : Math.max(0, at - now)
+}
+
+const jsonDecoder = new TextDecoder("utf-8", { fatal: true })
 const decoder = new TextDecoder()
 
 /**
@@ -799,7 +832,8 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         Effect.flatMap(({ bytes, truncated }) =>
           truncated ?
             Effect.fail(new CodeStorageError({ operation, code: "invalid_response", status: response.status })) :
-            Schema.decodeUnknownEffect(schema)(decoder.decode(bytes)).pipe(
+            Effect.try(() => jsonDecoder.decode(bytes)).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(schema)),
               Effect.map((body) => ({ body, bytesRead: bytes.length })),
               Effect.mapError(() =>
                 new CodeStorageError({ operation, code: "invalid_response", status: response.status })
@@ -815,7 +849,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
     ) =>
       !page.has_more ?
         Effect.succeed(undefined) :
-        page.next_cursor === undefined ?
+        page.next_cursor === undefined || page.next_cursor.length === 0 ?
         Effect.fail(new CodeStorageError({ operation, code: "invalid_response", status })) :
         Effect.succeed(page.next_cursor)
 
@@ -985,7 +1019,12 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
               )
             )
             const response = yield* send("readFile", repo, ["git:read"], request)
-            const declared = Number(response.headers["content-length"] ?? Number.NaN)
+            // Fetch may decode the body while retaining the wire length. Only identity
+            // lengths describe file bytes. In every case the stream enforces maxBytes.
+            const encoding = response.headers["content-encoding"]?.trim().toLowerCase()
+            const declared = encoding === undefined || encoding === "identity" ?
+              Number(response.headers["content-length"]) :
+              Number.NaN
             if (declared > options.maxBytes) {
               return yield* new CodeStorageError({
                 operation: "readFile",
