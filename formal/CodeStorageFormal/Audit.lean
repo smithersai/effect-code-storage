@@ -34,6 +34,7 @@ namespace CodeStorageFormal
   validUtf16_pair
   validUtf16_ascii
   validUtf16_append
+  valid_utf16_append_eq
   validBranch_validUtf16
   validBranch_len_bounds
   validBranch_ne_nil

@@ -107,4 +107,19 @@ theorem validUtf16_append : ∀ (a b : List CodeUnit),
     · simp only [hhi, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at ha ⊢
       exact ⟨ha.1, validUtf16_append (v :: rest) b ha.2 hb⟩
 
+theorem valid_utf16_append_eq : ∀ (a b : List CodeUnit),
+    validUtf16 a = true → validUtf16 (a ++ b) = validUtf16 b
+  | [], _, _ => rfl
+  | [u], b, ha => by
+    simp [validUtf16] at ha
+    cases b <;> simp [validUtf16, ha.1, ha.2]
+  | u :: v :: rest, b, ha => by
+    simp only [List.cons_append, validUtf16] at ha ⊢
+    by_cases h : isHighSurrogate u = true
+    · simp [h] at ha ⊢
+      simp [ha.1, valid_utf16_append_eq rest b ha.2]
+    · simp [h] at ha ⊢
+      simp [ha.1]
+      exact valid_utf16_append_eq (v :: rest) b ha.2
+
 end CodeStorageFormal
