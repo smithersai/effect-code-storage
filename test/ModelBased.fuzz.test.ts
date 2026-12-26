@@ -356,6 +356,25 @@ describe("model-based fuzz: the properties the proofs state, on the production c
           expect(`${next} ${outcome}`).toBe(`${next} ${expected}`)
           outcomes[outcome]++
 
+          // The scripted 2xx bodies contain no branch list. All lookup failures keep
+          // the same guest status while recording exactly one bounded outcome.
+          const labels: string[] = []
+          const reply = yield* GitProxy.uploadPack(
+            HttpServerRequest.fromWeb(new Request("https://guest.test/r/info/refs?service=git-upload-pack")),
+            upstream,
+            "main",
+            { onResponse: (observation) => labels.push(observation.outcome) }
+          )
+          expect(reply.status).toBe(502)
+          const label = expected === "success" ?
+            "invalid_response"
+            : expected === "redirect" ?
+            "redirect"
+            : next < 500
+            ? "4xx"
+            : "5xx"
+          expect(labels).toEqual([label])
+
           for (
             const read of [Effect.asVoid(GitRemote.head(upstream)), Effect.asVoid(GitRemote.ref(upstream, "main"))]
           ) {
@@ -371,7 +390,7 @@ describe("model-based fuzz: the properties the proofs state, on the production c
             outcomes[gate]++
           }
         }
-      }).pipe(Effect.provide(layer))
+      }).pipe(Effect.provide(layer), Effect.provide(Logger.layer([])))
     )
     expect(outcomes).toEqual({ redirect: 101, failure: 200, success: 100, notFound: 6, unavailable: 596, read: 200 })
   })

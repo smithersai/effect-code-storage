@@ -489,7 +489,10 @@ const requests: Metric.Counter<number>
 `upload-pack` or `refused`) and `outcome` (`ok`, `refused`, the upstream's
 status class such as `4xx`, `transport`, `redirect` for a 3xx it refused to
 follow, or `broken` for an answer that broke off), counted once the answer's
-body has ended. The count and the log line run with the request's services,
+body has ended. A failed scoped branch lookup returns an empty 502. Its
+observation distinguishes no reply (`transport`), an interrupted reply
+(`broken`), a refused redirect, the upstream error class or a fixed lookup
+code such as `ref_not_found` or `invalid_response`. The count and the log line run with the request's services,
 whichever services the server streams the body with. Each request is also one span,
 `GitProxy.uploadPack`, annotated with `git.proxy.service` and
 `http.response.status_code` before the headers are returned. The span ends at

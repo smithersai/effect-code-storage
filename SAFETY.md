@@ -2,19 +2,19 @@
 
 This document is the CI-enforced safety audit of `@smthrs/effect-code-storage`. The package holds an organization's signing key, mints tokens, attaches credentials to requests, and proxies git for sandboxes that must not see those credentials. Every operation in `src/` that touches one of those trust boundaries is listed here with the proofs that back it. [`scripts/check-safety-audit.py`](scripts/check-safety-audit.py) scans `src/` and fails CI when this file and the source disagree by a single operation.
 
-<!-- SAFETY_AUDIT_STATS: files=8 scopes=51 operations=156 fv=32 fuzz=51 test=51 arg=51 -->
+<!-- SAFETY_AUDIT_STATS: files=8 scopes=52 operations=157 fv=32 fuzz=52 test=52 arg=52 -->
 
 ## Summary
 
 | Measure                                                     | Audited and enforced |
 | ----------------------------------------------------------- | -------------------: |
 | Production files scanned (`src/**/*.ts`)                    |                    8 |
-| Audited `(file, scope)` entries                             |                   51 |
-| Tracked trust-boundary operations                           |                  156 |
-| Scopes backed by Tier 1 formal verification (`[FV]`)        |        32 / 51 (63%) |
-| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       51 / 51 (100%) |
-| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       51 / 51 (100%) |
-| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       51 / 51 (100%) |
+| Audited `(file, scope)` entries                             |                   52 |
+| Tracked trust-boundary operations                           |                  157 |
+| Scopes backed by Tier 1 formal verification (`[FV]`)        |        32 / 52 (62%) |
+| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       52 / 52 (100%) |
+| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       52 / 52 (100%) |
+| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       52 / 52 (100%) |
 | Defects found by this audit and fixed with regression tests |                    2 |
 
 The linter recomputes the first seven rows from the source and from the registry below; the `SAFETY_AUDIT_STATS` comment above must equal its result.
@@ -99,6 +99,7 @@ The linter also bans, anywhere in `src/`: module-level `let` or `var`, `eval`, `
 ### `src/GitProxy.ts`
 
 - **`classify`** — `url:2` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts` · [ARG] Parses the guest's URL against a fixed dummy base and admits exactly GET `/info/refs?service=git-upload-pack` and POST `/git-upload-pack` with no query. A push, a second `service` parameter, or any other method or path is `undefined`, which the proxy answers 403 before sending anything upstream.
+- **`lookupOutcome`** — `redirect:1` — [FUZZ] `test/ModelBased.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts` · [ARG] A failed ref lookup supplies only a fixed error code and an optional status. The label contains a status class or an enumerated outcome. The guest receives the same empty 502.
 - **`uploadPack`** — `alloc:1, cred:2, match:1, net:3, read:4, redirect:2, telemetry:1, url:1` — [FV] `formal/CodeStorageFormal/Branch.lean` (scopedRef_safe, validBranch_no_pkt_framing_chars), `formal/CodeStorageFormal/Negotiation.lean` (negotiation_safe, negotiation_rejects_other), `verify/smt/proofs/scoped_advertisement_fits_pkt_line.smt2`, `verify/smt/proofs/scoped_ref_line_no_injection.smt2`, `verify/smt/proofs/negotiation_cursor_in_bounds_and_progress.smt2`, `verify/smt/proofs/credentialed_status_gate_partition.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `test/CodeStorage.fuzz.test.ts`, `test/CodeStorageWave10.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts`, `test/GitProxyGit.test.ts` · [ARG] The guest's path and `Authorization` are ignored: the upstream URL and credential come from the host. Four request headers and two response headers cross. A scoped request resolves the branch tip first, synthesizes the advertisement from validated pieces, caps the decoded body at 1 MiB, and forwards only `negotiation`'s rewrite. The credential is attached last, under `withoutRedirects`; a redirect or no answer is a bodyless 502.
 - **`uploadPack.annotate`** — `telemetry:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts` · [ARG] Span attributes are the service name and the numeric status: a fixed vocabulary, with no URL, header, path or body.
 - **`uploadPack.observe`** — `catch:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts` · [ARG] The `catch` isolates the host's observer callback: an exception it throws must not change the git response. The observation holds four bounded fields and no request data.

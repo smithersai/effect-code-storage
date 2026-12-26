@@ -7,7 +7,7 @@
   "src/CodeStorage.ts::send": "3d7b6512d3054c9d",
   "src/CodeStorage.ts::tokenTtlSeconds": "5d0d81da9d9b58a5",
   "src/CodeStorage.ts::validRepo": "5975af2505ffb5e2",
-  "src/GitProxy.ts::uploadPack": "ddc6fe98a5213a98",
+  "src/GitProxy.ts::uploadPack": "7992cdbed35af1a2",
   "src/GitRemote.ts::head": "0f12207256a6eb57",
   "src/GitRemote.ts::listedRef": "fb9cc3f4b00e6404",
   "src/GitRemote.ts::maxPktBytes": "51852a3221cf11e3",
