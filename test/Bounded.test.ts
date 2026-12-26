@@ -27,3 +27,18 @@ test("zero and exact caps preserve bounded bytes", async () => {
     truncated: false
   })
 })
+
+test("delivers a packet ending at the cap before reporting extra bytes as truncated", async () => {
+  const packets: Array<Uint8Array | null> = []
+  const result = await Effect.runPromise(readPackets(
+    Stream.make(new Uint8Array([0x30, 0x30, 0x30, 0x35, 0x61, 0x30, 0x30, 0x30, 0x34])),
+    5,
+    (packet) => {
+      packets.push(packet)
+      return true
+    }
+  ))
+
+  expect(packets).toEqual([new Uint8Array([0x61])])
+  expect(result).toEqual({ truncated: true, invalid: false })
+})
