@@ -40,7 +40,8 @@ jobs:
             effect-code-storage) ;;
             *) exit 1 ;;
           esac
-          archives=(artifacts/smthrs-"$PACKAGE"-*.tgz)
+          # An explicit path prevents npm from reading artifacts/name.tgz as GitHub shorthand.
+          archives=(./artifacts/smthrs-"$PACKAGE"-*.tgz)
           test "${#archives[@]}" -eq 1
           actual=$(tar -xOf "${archives[0]}" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).name')
           test "$actual" = "@smthrs/$PACKAGE"

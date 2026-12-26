@@ -83,6 +83,13 @@ describe("install path, skill and offline example", () => {
     }
   })
 
+  test("npm receives an explicit local tarball path in the release workflow", () => {
+    const workflow = read(".github/workflows/release.yml")
+    // A bare artifacts/name.tgz is a GitHub shorthand in npm, even when the file exists.
+    expect(workflow).toContain("archives=(./artifacts/smthrs-\"$PACKAGE\"-*.tgz)")
+    expect(workflow).toContain("npm publish \"${archives[0]}\" --access public --provenance")
+  })
+
   test("the package ships the skill and the example", () => {
     expect(manifest.files).toContain("skills/")
     expect(manifest.files).toContain("examples/")
