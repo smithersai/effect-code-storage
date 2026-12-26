@@ -11,6 +11,8 @@ for one repository and one scope. Failures are typed, bodies are bounded, and
 nothing the server says in free text reaches your errors or telemetry.
 `GitRemote.head` reads any git remote's default branch and commit over smart
 HTTP with no credential, which is what you need to know before you import.
+`GitProxy.classify` identifies read-only Git requests locally.
+`GitProxy.uploadPack` handles them for a client cloning from an upstream remote.
 
 It uses Effect's `HttpClient` and imports no Node built-in, so it runs in a
 browser, a Worker, Node and Bun.
@@ -23,10 +25,10 @@ Version 0.1.0 is not on the npm registry yet:
 `https://registry.npmjs.org/@smthrs%2feffect-code-storage` answers 404, so a
 registry version in a manifest fails to install. Until the
 [release workflow](#release) runs, build the tarball from this repository and
-install it by path. You need Node 26.4 or later and pnpm 11.
+install it by path. Use Node 26.15.1 or later and pnpm 12.30.1.
 
 ```sh
-git clone https://github.com/smithersai/effect-code-storage.git
+jj git clone https://github.com/smithersai/effect-code-storage.git
 cd effect-code-storage
 pnpm install --frozen-lockfile
 pnpm build
@@ -51,6 +53,20 @@ dependency:
   }
 }
 ```
+
+### Check a local change
+
+From the repository root after installing dependencies, exercise the source directly.
+
+```sh
+pnpm exec vitest run --no-coverage test/Bounded.test.ts test/Skill.test.ts
+node examples/offline-head.ts
+```
+
+The focused tests cover packet boundaries and the documented install path.
+The example should print the same `main` branch and commit shown below.
+Before sharing a build, rerun `pnpm build` and `node tools/packed-consumer.mjs`
+to check both module formats from a freshly packed tarball.
 
 ### Try it offline
 

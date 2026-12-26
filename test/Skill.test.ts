@@ -12,6 +12,8 @@ const read = (path: string) => readFileSync(`${root}${path}`, "utf8")
 const manifest = JSON.parse(read("package.json")) as {
   name: string
   version: string
+  engines: { node: string }
+  packageManager: string
   files: ReadonlyArray<string>
   peerDependencies: Record<string, string>
 }
@@ -71,6 +73,13 @@ describe("install path, skill and offline example", () => {
       expect(document).toContain("pnpm build")
       expect(document).toContain("node tools/packed-consumer.mjs")
       expect(document).not.toMatch(/(?:npm|pnpm|yarn|bun) (?:install|add|i) @smthrs\/effect-code-storage/)
+    }
+  })
+
+  test("both install guides use the package's Node minimum and pnpm pin", () => {
+    for (const document of [readme, skill]) {
+      expect(document).toContain(`Node ${manifest.engines.node.replace(/^>=/, "")} or later`)
+      expect(document).toContain(manifest.packageManager.replace("@", " "))
     }
   })
 
