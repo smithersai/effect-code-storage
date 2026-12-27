@@ -265,7 +265,61 @@ const main = async () => {
   const readPacketsProgram = Bounded.readPackets(Stream.fromIterable(packetChunks), 64 * 1024, () => true)
   const framedWant = ScopedGit.packet(`want ${tipSha} side-band-64k\n`).length
   const strippedLength = ScopedGit.negotiation(negotiationBytes, tipSha)!.length
+  const preview = Bounded.readAtMost(Stream.fromIterable(stream32KiB), 1025)
+  let deliveredBytes = 0
+  const firstRef = Bounded.readPackets(Stream.fromIterable(packetChunks), 64 * 1024, (payload) => {
+    deliveredBytes += payload?.length ?? 0
+    return false
+  })
+  const firstPayload = new TextEncoder().encode(`${tipSha} refs/heads/branch-0000\n`)
+  const firstLine = await Effect.runPromise(
+    Bounded.readPackets(Stream.fromIterable(packetChunks), 64 * 1024, (payload) => {
+      same("first ref", decoder.decode(payload ?? new Uint8Array()), decoder.decode(firstPayload))
+      return false
+    })
+  )
+  same("first ref stop", firstLine.invalid || firstLine.truncated, false)
+  const unicode = "refs/heads/春/🌿-release\n"
+  const framed = (new TextEncoder().encode(unicode).length + 4).toString(16).padStart(4, "0") + unicode
+  same("multibyte framing", ScopedGit.packet(unicode), framed)
   const benches: ReadonlyArray<Bench> = [
+    {
+      name: "bounded.readAtMost (preview cut inside second chunk)",
+      batchSize: smoke ? 5 : 20,
+      expected: 1026,
+      run: async (count) => {
+        let sum = 0
+        for (let call = 0; call < count; call++) {
+          const result = await Effect.runPromise(preview)
+          sum += result.bytes.length + Number(result.truncated)
+        }
+        return sum
+      }
+    },
+    {
+      name: "bounded.readPackets (first matching ref, early stop)",
+      batchSize: smoke ? 5 : 20,
+      expected: firstPayload.length,
+      run: async (count) => {
+        let sum = 0
+        for (let call = 0; call < count; call++) {
+          deliveredBytes = 0
+          const result = await Effect.runPromise(firstRef)
+          sum += result.invalid || result.truncated ? 0 : deliveredBytes
+        }
+        return sum
+      }
+    },
+    {
+      name: "scopedGit.packet (multibyte branch name)",
+      batchSize: smoke ? 100 : 500,
+      expected: framed.length,
+      run: (count) => {
+        let sum = 0
+        for (let call = 0; call < count; call++) sum += ScopedGit.packet(unicode).length
+        return sum
+      }
+    },
     {
       name: "scopedGit.validBranch (4 valid branches)",
       batchSize: smoke ? 250 : 1_000,

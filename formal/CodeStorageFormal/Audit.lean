@@ -120,6 +120,12 @@ namespace CodeStorageFormal
   readAtMost_complete
   encoded_file_acceptance
   accepted_file_is_whole
+  file_without_length
+  identity_file_acceptance
+  file_acceptance_mono
+  file_over_limit_rejected
+  readAtMost_nested_prefix
+  budgetKept_split
   cursor_nonempty_iff
   continuation_requires_cursor
   budgetKept_invariant

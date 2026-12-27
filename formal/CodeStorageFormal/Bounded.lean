@@ -168,4 +168,50 @@ theorem readAtMost_witness :
 theorem readAtMost_witness_whole :
     readAtMost 5 [[1, 2], [3, 4], [5]] ([] : List Nat) = ([1, 2, 3, 4, 5], false) := by decide
 
+/-- Without a length header, the decoded byte count alone decides admission. -/
+theorem file_without_length {α : Type} (identity : Bool) (cap : Nat) (cs : List (List α)) :
+    acceptsFile identity none cap cs ↔ cs.flatten.length ≤ cap := by
+  rw [← encoded_file_acceptance (none : Option Nat)]
+  simp [acceptsFile]
+
+/-- Identity transfers must fit both the advertised budget and the observed budget. -/
+theorem identity_file_acceptance {α : Type} (declared cap : Nat) (cs : List (List α)) :
+    acceptsFile true (some declared) cap cs ↔ declared ≤ cap ∧ cs.flatten.length ≤ cap := by
+  rw [← encoded_file_acceptance (some declared)]
+  simp [acceptsFile]
+
+/-- Raising the caller's limit never rejects a previously admitted file. -/
+theorem file_acceptance_mono {α : Type} {identity : Bool} {declared : Option Nat}
+    {small large : Nat} {cs : List (List α)} (hle : small ≤ large)
+    (ok : acceptsFile identity declared small cs) : acceptsFile identity declared large cs := by
+  refine ⟨fun hi n hn => Nat.le_trans (ok.1 hi n hn) hle, ?_⟩
+  have fits := Nat.le_trans (readAtMost_complete small cs ok.2).2 hle
+  exact ((encoded_file_acceptance declared large cs).mpr fits).2
+
+/-- Refusing an oversized decoded body cannot be avoided by omitting its header. -/
+theorem file_over_limit_rejected {α : Type} {cap : Nat} {cs : List (List α)}
+    (h : cap < cs.flatten.length) (identity : Bool) (declared : Option Nat) :
+    ¬ acceptsFile identity declared cap cs := by
+  intro ok
+  exact Nat.not_le_of_lt h (readAtMost_complete cap cs ok.2).2
+
+/-- A smaller preview is the prefix of any larger bounded read. -/
+theorem readAtMost_nested_prefix {α : Type} {small large : Nat} (h : small ≤ large)
+    (cs : List (List α)) :
+    (readAtMost large cs []).1.take small = (readAtMost small cs []).1 := by
+  rw [readAtMost_bytes large cs [] (Nat.zero_le _), readAtMost_bytes small cs [] (Nat.zero_le _),
+    List.take_take]
+  congr 1 <;> omega
+
+/-- Splitting a packet fragment changes neither its consumed budget nor the next cursor. -/
+theorem budgetKept_split (cap pos a b : Nat) :
+    budgetKept cap pos (a + b) =
+      budgetKept cap pos a + budgetKept cap (pos + budgetKept cap pos a) b := by
+  by_cases h : cap - pos < a
+  · have hsum : cap - pos < a + b := by omega
+    simp only [budgetKept, ite_eq_left h, ite_eq_left hsum]
+    split <;> omega
+  · simp only [budgetKept, ite_eq_right h]
+    split <;> split <;> omega
+
 end CodeStorageFormal
