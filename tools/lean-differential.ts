@@ -329,11 +329,16 @@ const program = Effect.gen(function*() {
     })
   }
 
-  for (let i = 0; i < cases; i++) {
-    const bytes = packetStream(rng)
+  // A zero-length payload is a packet, but cannot serve as a negotiation command.
+  // Compare both layers on identical bytes and retain an accepted control without the prefix.
+  const fixedTip = "a".repeat(40)
+  const want = `want ${fixedTip}\n`
+  const validBody = encoder.encode(ScopedGit.packet(want) + "0000" + ScopedGit.packet("done\n"))
+  const prefixed = Uint8Array.from([...encoder.encode("0004"), ...validBody])
+  const readStream = Effect.fnUntraced(function*(bytes: Uint8Array, chunks: Array<Uint8Array>) {
     const packets: Array<string> = []
     const stopped = yield* Bounded.readPackets(
-      Stream.fromIterable(chunked(rng, bytes)),
+      Stream.fromIterable(chunks),
       bytes.length + 16,
       (payload) => {
         packets.push(payload === null ? "f" : hex2(payload))
@@ -348,11 +353,19 @@ const program = Effect.gen(function*() {
         : `${stopped.invalid ? "1" : "0"} ${packets.length === 0 ? "-" : packets.join(",")}`,
       detail: hex2(bytes)
     })
+    return { stopped, packets }
+  })
+  for (let i = 0; i < cases; i++) {
+    const bytes = packetStream(rng)
+    yield* readStream(bytes, chunked(rng, bytes))
+  }
+  const framed = yield* readStream(prefixed, [prefixed.slice(0, 3), prefixed.slice(3)])
+  const expected = [hex2([]), hex2(encoder.encode(want)), "f", hex2(encoder.encode("done\n"))]
+  if (framed.stopped.invalid || framed.packets.join(",") !== expected.join(",")) {
+    hypothesisFailures.push("empty data, want, flush and done must all be delivered in order")
   }
 
-  for (let i = 0; i < cases; i++) {
-    const tip = shaOf(rng, rng.pick([40, 40, 40, 64]))
-    const body = negotiationBody(rng, tip, shaOf(rng, tip.length))
+  const negotiate = (tip: string, body: Uint8Array) => {
     const result = ScopedGit.negotiation(body, tip)
     vectors.push({
       target: "N",
@@ -360,6 +373,16 @@ const program = Effect.gen(function*() {
       actual: result === undefined ? "none" : hex2(encoder.encode(result)),
       detail: hex2(body)
     })
+    return result
+  }
+  for (let i = 0; i < cases; i++) {
+    const tip = shaOf(rng, rng.pick([40, 40, 40, 64]))
+    negotiate(tip, negotiationBody(rng, tip, shaOf(rng, tip.length)))
+  }
+  const control = negotiate(fixedTip, validBody)
+  const withEmptyCommand = negotiate(fixedTip, prefixed)
+  if (control === undefined || withEmptyCommand !== undefined) {
+    hypothesisFailures.push("the empty command must be what makes the negotiation invalid")
   }
 
   for (let i = 0; i < cases; i++) {

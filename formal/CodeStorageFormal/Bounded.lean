@@ -90,14 +90,21 @@ theorem readAtMost_length_le {α : Type} (max : Nat) (cs : List (List α)) :
   rw [readAtMost_bytes max cs [] (Nat.zero_le _), List.length_take]
   exact Nat.min_le_left _ _
 
+/-- After retaining any prefix within the cap, repartitioning the remaining bytes preserves
+    both the resulting bytes and the truncation flag. -/
+theorem readAtMost_chunking_invariant_with_acc {α : Type} (max : Nat) (cs ds : List (List α))
+    (acc : List α) (hacc : acc.length ≤ max) (h : cs.flatten = ds.flatten) :
+    readAtMost max cs acc = readAtMost max ds acc := by
+  apply Prod.ext
+  · rw [readAtMost_bytes max cs acc hacc, readAtMost_bytes max ds acc hacc, h]
+  · rw [Bool.eq_iff_iff, readAtMost_truncated max cs acc hacc,
+      readAtMost_truncated max ds acc hacc, h]
+
 /-- Chunk-split invariance: two streams carrying the same bytes read identically, however the
     network cut them. -/
 theorem readAtMost_chunking_invariant {α : Type} (max : Nat) (cs ds : List (List α))
     (h : cs.flatten = ds.flatten) : readAtMost max cs [] = readAtMost max ds [] := by
-  apply Prod.ext
-  · rw [readAtMost_bytes max cs [] (Nat.zero_le _), readAtMost_bytes max ds [] (Nat.zero_le _), h]
-  · rw [Bool.eq_iff_iff, readAtMost_truncated max cs [] (Nat.zero_le _),
-      readAtMost_truncated max ds [] (Nat.zero_le _), h]
+  exact readAtMost_chunking_invariant_with_acc max cs ds [] (Nat.zero_le _) h
 
 /-- A read that is not truncated is the whole body, and the body fits the cap: `readFile` succeeds
     only then, whatever `Content-Length` claimed. -/

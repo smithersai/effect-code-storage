@@ -114,6 +114,7 @@ namespace CodeStorageFormal
   readAtMost_bytes
   readAtMost_truncated
   readAtMost_length_le
+  readAtMost_chunking_invariant_with_acc
   readAtMost_chunking_invariant
   readAtMost_complete
   encoded_file_acceptance
