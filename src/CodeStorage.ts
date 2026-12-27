@@ -884,6 +884,22 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         Object.entries(entries).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
       )
 
+    /** The default namespace sends false. Only an omitted namespace leaves the query parameter out. */
+    const ephemeralParam = (namespace: RefNamespace | undefined) =>
+      namespace === undefined ? undefined : namespace === "ephemeral"
+
+    /** Both readers call this inside their effect, after validating the repository and any byte budget. */
+    const getFile = (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => {
+      const request = HttpClientRequest.get(url(repo, "/file")).pipe(
+        HttpClientRequest.setUrlParams(params({
+          path: options.path,
+          ref: options.ref,
+          ephemeral: ephemeralParam(options.namespace)
+        }))
+      )
+      return send("readFile", repo, ["git:read"], request)
+    }
+
     const gitBase = (credentials.gitUrl ?? `https://${credentials.org}.code.storage`).replace(/\/+$/, "")
 
     return {
@@ -982,7 +998,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             const request = HttpClientRequest.get(url(repo, "/files")).pipe(
               HttpClientRequest.setUrlParams(params({
                 ref: options.ref,
-                ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                ephemeral: ephemeralParam(options.namespace),
                 path: options.path,
                 recursive: options.recursive,
                 cursor: options.cursor,
@@ -1009,16 +1025,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             if (!isReadLimit(options.maxBytes)) {
               return yield* new CodeStorageError({ operation: "readFile", code: "invalid_argument" })
             }
-            const request = HttpClientRequest.get(url(repo, "/file")).pipe(
-              HttpClientRequest.setUrlParams(
-                params({
-                  path: options.path,
-                  ref: options.ref,
-                  ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
-                })
-              )
-            )
-            const response = yield* send("readFile", repo, ["git:read"], request)
+            const response = yield* getFile(repo, options)
             // Fetch may decode the body while retaining the wire length. Only identity
             // lengths describe file bytes. In every case the stream enforces maxBytes.
             const encoding = response.headers["content-encoding"]?.trim().toLowerCase()
@@ -1050,12 +1057,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           "readFile",
           repo,
           Effect.gen(function*() {
-            const request = HttpClientRequest.get(url(repo, "/file")).pipe(HttpClientRequest.setUrlParams(params({
-              path: options.path,
-              ref: options.ref,
-              ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
-            })))
-            const response = yield* send("readFile", repo, ["git:read"], request)
+            const response = yield* getFile(repo, options)
             return {
               blobSha: response.headers["x-blob-sha"],
               stream: response.stream.pipe(
@@ -1078,7 +1080,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             const request = HttpClientRequest.get(url(repo, "/commits")).pipe(
               HttpClientRequest.setUrlParams(params({
                 ref: options.ref,
-                ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                ephemeral: ephemeralParam(options.namespace),
                 path: options.path,
                 cursor: options.cursor,
                 limit: options.limit
@@ -1111,7 +1113,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                 params({
                   cursor: options.cursor,
                   limit: options.limit,
-                  ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
+                  ephemeral: ephemeralParam(options.namespace)
                 })
               )
             )

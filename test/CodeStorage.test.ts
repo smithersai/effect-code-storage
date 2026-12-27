@@ -218,6 +218,29 @@ describe("readFile", () => {
     return h
   }
 
+  test("buffered and streaming reads build the same request only when run", async () => {
+    const path = "docs/a + b?#.md"
+    const ref = "feature/a+b"
+    const h = await seeded({ [path]: README })
+    await h.run((client) =>
+      Effect.gen(function*() {
+        const options = { path: "unused", ref, maxBytes: README.length }
+        const read = client.readFile("r", options)
+        const stream = client.streamFile("r", options)
+        options.path = path
+
+        const buffered = yield* read
+        const streamed = yield* stream
+        const chunks = yield* Stream.runCollect(streamed.stream)
+        expect(streamed.blobSha).toBe(buffered.blobSha)
+        expect(Array.from(chunks).flatMap((chunk) => Array.from(chunk))).toEqual(Array.from(buffered.bytes))
+      })
+    )
+    expect(h.seen).toHaveLength(3)
+    expect(h.seen[2]!.url.href).toBe(h.seen[1]!.url.href)
+    expect(Object.fromEntries(h.seen[1]!.url.searchParams)).toEqual({ path, ref })
+  })
+
   test("reads the bytes at a ref, with the blob id", async () => {
     const h = await seeded({ "README.md": README })
     const file = await h.run((client) => client.readFile("r", { path: "README.md", ref: "abc", maxBytes: 1024 }))
