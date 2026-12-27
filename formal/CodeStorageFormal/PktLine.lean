@@ -142,6 +142,13 @@ theorem parsePackets_data (fuel b0 b1 b2 b3 n : Nat) (rest : List Nat)
   have h3 : ¬ rest.length < n - 4 := by omega
   simp only [parsePackets, hh, ite_eq_right h1, ite_eq_right h2, ite_eq_right h3]
 
+/-- A length-4 data packet is delivered as an empty payload, distinct from a flush packet. -/
+theorem parsePackets_empty_data (fuel b0 b1 b2 b3 : Nat) (rest : List Nat)
+    (hh : headerLength b0 b1 b2 b3 = some 4) :
+    parsePackets (fuel + 1) (b0 :: b1 :: b2 :: b3 :: rest) =
+      (some [] :: (parsePackets fuel rest).1, (parsePackets fuel rest).2) := by
+  simpa using parsePackets_data fuel b0 b1 b2 b3 4 rest hh (by omega) (by omega)
+
 /-- A header that is not four lowercase hex digits ends the read as invalid, delivering nothing more. -/
 theorem parsePackets_invalid_header (fuel b0 b1 b2 b3 : Nat) (rest : List Nat)
     (hh : headerLength b0 b1 b2 b3 = none) :
