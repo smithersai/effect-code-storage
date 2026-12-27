@@ -365,6 +365,18 @@ const program = Effect.gen(function*() {
     hypothesisFailures.push("empty data, want, flush and done must all be delivered in order")
   }
 
+  // End the stream at each byte of the final frame, including inside a UTF-8 scalar.
+  const payload = encoder.encode("café\n")
+  const stream = encoder.encode("0000" + ScopedGit.packet("café\n"))
+  for (let end = 4; end <= stream.length; end++) {
+    const bytes = stream.slice(0, end)
+    const { stopped, packets } = yield* readStream(bytes, Array.from(bytes, (byte) => Uint8Array.of(byte)))
+    const delivered = end === stream.length ? `f,${hex2(payload)}` : "f"
+    if (stopped.invalid || packets.join(",") !== delivered) {
+      hypothesisFailures.push(`unexpected packet delivery at byte ${end}`)
+    }
+  }
+
   const negotiate = (tip: string, body: Uint8Array) => {
     const result = ScopedGit.negotiation(body, tip)
     vectors.push({
