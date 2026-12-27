@@ -42,10 +42,12 @@ import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import type * as GitRemote from "./GitRemote.ts"
 import { isReadLimit, readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
+import { execute, openStream, ownBody } from "./internal/responseScope.ts"
 import * as Token from "./internal/token.ts"
 
 /**
@@ -523,9 +525,14 @@ export interface Client {
   readonly pullUpstream: (repo: string) => Effect.Effect<void, CodeStorageError>
   readonly listFiles: (repo: string, options?: ListFilesOptions) => Effect.Effect<FilesPage, CodeStorageError>
   readonly readFile: (repo: string, options: ReadFileOptions) => Effect.Effect<FileContents, CodeStorageError>
-  /** Stream original bytes without buffering a preview. The consumer owns cancellation and its byte budget. */
+  /**
+   * Stream original bytes without buffering a preview. Consume once or run
+   * `release` if the bytes are unnecessary. The consumer controls its byte budget.
+   */
   readonly streamFile: (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => Effect.Effect<{
     readonly stream: Stream.Stream<Uint8Array, CodeStorageError>
+    /** Cancel an unopened body. Repeated calls and calls after consumption starts are harmless. */
+    readonly release: Effect.Effect<void>
     readonly blobSha: string | undefined
   }, CodeStorageError>
   readonly listCommits: (repo: string, options?: ListCommitsOptions) => Effect.Effect<CommitsPage, CodeStorageError>
@@ -806,7 +813,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           issuedAt: Math.floor(now / 1000),
           ttlSeconds: tokenTtlSeconds
         })
-        const response = yield* client.execute(HttpClientRequest.bearerToken(request, Redacted.make(token))).pipe(
+        const response = yield* execute(client, HttpClientRequest.bearerToken(request, Redacted.make(token))).pipe(
           withoutRedirects,
           Effect.mapError(() => new CodeStorageError({ operation, code: "transport" }))
         )
@@ -857,10 +864,11 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
      * One span and one count per call; the span names only the repository. A malformed repository name fails
      * `invalid_argument` here, before a token is signed or a request sent.
      */
-    const observe = <A>(operation: Operation, repo: string, effect: Effect.Effect<A, CodeStorageError>) =>
+    const observe = <A>(operation: Operation, repo: string, effect: Effect.Effect<A, CodeStorageError, Scope.Scope>) =>
       Effect.suspend(() =>
         validRepo(repo) ? effect : Effect.fail(new CodeStorageError({ operation, code: "invalid_argument" }))
       ).pipe(
+        Effect.scoped,
         Effect.onExit((exit) =>
           Metric.update(
             Metric.withAttributes(requests, {
@@ -1057,17 +1065,18 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           "readFile",
           repo,
           Effect.gen(function*() {
-            const response = yield* getFile(repo, options)
+            const response = yield* openStream(getFile(repo, options))
+            const closed = () =>
+              new CodeStorageError({ operation: "readFile", code: "transport", status: response.status })
+            const stream = response.stream.pipe(
+              Stream.tap((chunk) =>
+                Metric.update(Metric.withAttributes(bytesRead, { operation: "readFile" }), chunk.length)
+              ),
+              Stream.mapError(closed)
+            )
             return {
               blobSha: response.headers["x-blob-sha"],
-              stream: response.stream.pipe(
-                Stream.tap((chunk) =>
-                  Metric.update(Metric.withAttributes(bytesRead, { operation: "readFile" }), chunk.length)
-                ),
-                Stream.mapError(() =>
-                  new CodeStorageError({ operation: "readFile", code: "transport", status: response.status })
-                )
-              )
+              ...ownBody(stream, response.release, closed)
             }
           })
         ),

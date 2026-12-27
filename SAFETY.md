@@ -2,19 +2,19 @@
 
 This document is the CI-enforced safety audit of `@smthrs/effect-code-storage`. The package holds an organization's signing key, mints tokens, attaches credentials to requests, and proxies git for sandboxes that must not see those credentials. Every operation in `src/` that touches one of those trust boundaries is listed here with the proofs that back it. [`scripts/check-safety-audit.py`](scripts/check-safety-audit.py) scans `src/` and fails CI when this file and the source disagree by a single operation.
 
-<!-- SAFETY_AUDIT_STATS: files=8 scopes=53 operations=155 fv=32 fuzz=53 test=53 arg=53 -->
+<!-- SAFETY_AUDIT_STATS: files=9 scopes=55 operations=156 fv=32 fuzz=55 test=55 arg=55 -->
 
 ## Summary
 
 | Measure                                                     | Audited and enforced |
 | ----------------------------------------------------------- | -------------------: |
-| Production files scanned (`src/**/*.ts`)                    |                    8 |
-| Audited `(file, scope)` entries                             |                   53 |
-| Tracked trust-boundary operations                           |                  155 |
-| Scopes backed by Tier 1 formal verification (`[FV]`)        |        32 / 53 (60%) |
-| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       53 / 53 (100%) |
-| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       53 / 53 (100%) |
-| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       53 / 53 (100%) |
+| Production files scanned (`src/**/*.ts`)                    |                    9 |
+| Audited `(file, scope)` entries                             |                   55 |
+| Tracked trust-boundary operations                           |                  156 |
+| Scopes backed by Tier 1 formal verification (`[FV]`)        |        32 / 55 (58%) |
+| Scopes backed by Tier 2 fuzzing (`[FUZZ]`)                  |       55 / 55 (100%) |
+| Scopes backed by Tier 3 deterministic tests (`[TEST]`)      |       55 / 55 (100%) |
+| Scopes with a Tier 4 written safety argument (`[ARG]`)      |       55 / 55 (100%) |
 | Defects found by this audit and fixed with regression tests |                    2 |
 
 The linter recomputes the first seven rows from the source and from the registry below; the `SAFETY_AUDIT_STATS` comment above must equal its result.
@@ -89,8 +89,9 @@ The linter also bans, anywhere in `src/`: module-level `let` or `var`, `eval`, `
 - **`make.read`** — `telemetry:1` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_bytes, readAtMost_length_le) · [FUZZ] `test/ModelBased.fuzz.test.ts` · [TEST] `test/Bounded.test.ts`, `test/CodeStorage.test.ts` · [ARG] Wraps the body stream in `readAtMost` with the caller's cap. Its only telemetry is a byte count per chunk by operation, so no content is recorded.
 - **`make.readFile`** — `decode:1, error:4` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_complete, encoded_file_acceptance, accepted_file_is_whole), `verify/smt/proofs/read_file_two_level_cap.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `test/CodeStorageWave10.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] An invalid `maxBytes` fails before calling `getFile`. An identity response declaring a length over the cap is refused unread. An encoded response can carry a wire length different from its decoded size. Otherwise the body is read through `readAtMost` and refused when truncated, so success means the whole file fits the cap even when `Content-Length` is absent or wrong.
 - **`make.readJson`** — `decode:2, error:3` — [FV] `formal/CodeStorageFormal/Bounded.lean` (readAtMost_length_le) · [FUZZ] `test/CodeStorageWave10.fuzz.test.ts`, `test/CodeStorage.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] A JSON answer is capped at 8 MiB before decoding. Truncation and invalid UTF-8 each yield `invalid_response` before schema decoding. A schema failure maps to `invalid_response` with the parse error discarded, so no response text enters the error.
-- **`make.send`** — `cred:3, error:2, net:1, redirect:2` — [FV] `formal/CodeStorageFormal/Client.lean` (sendOutcome_success_iff, sendOutcome_redirect_iff, token_lifetime), `verify/smt/proofs/credentialed_status_gate_partition.smt2`, `verify/smt/proofs/token_expiry_window.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `tools/lean-differential.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] The only place a bearer token is attached. Each request signs a fresh token for one repository with the caller's scopes and a 300 second life, sends it in `Authorization` under `withoutRedirects`, and refuses a 3xx or an opaque status 0 as `redirect`, so the token reaches only the configured origin. A transport failure's cause is discarded.
-- **`make.streamFile`** — `error:1, telemetry:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts` · [ARG] The caller consumes the body stream from `getFile` directly and owns cancellation and the byte budget. Bytes are counted per chunk by operation. A stream failure maps to `transport` with its cause discarded.
+- **`make.send`** — `cred:3, error:2, redirect:2` — [FV] `formal/CodeStorageFormal/Client.lean` (sendOutcome_success_iff, sendOutcome_redirect_iff, token_lifetime), `verify/smt/proofs/credentialed_status_gate_partition.smt2`, `verify/smt/proofs/token_expiry_window.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `tools/lean-differential.ts` · [TEST] `test/CodeStorage.test.ts`, `test/RequestFailures.test.ts` · [ARG] The only place a bearer token is attached. Each request signs a fresh token for one repository with the caller's scopes and a 300 second life, sends it in `Authorization` under `withoutRedirects`, and refuses a 3xx or an opaque status 0 as `redirect`, so the token reaches only the configured origin. A transport failure's cause is discarded.
+- **`make.streamFile`** — `telemetry:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/StreamFile.test.ts` · [ARG] The consumer controls the byte budget. Only chunk lengths reach telemetry. The first pull claims the response until stream finalization. Concurrent releases of an unopened file cancel it just once.
+- **`make.streamFile.closed`** — `error:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/StreamFile.test.ts`, `test/StorageBytes.test.ts` · [ARG] Repeated consumption and broken streams produce a fixed transport error carrying the status, without any response bytes or exception text.
 - **`make.url`** — `url:1` — [FV] `formal/CodeStorageFormal/Repo.lean` (validRepo_no_escape_segments) · [FUZZ] `test/ScopedGitAdversarial.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts` · [ARG] The repository name is one `encodeURIComponent` segment, slashes included, under the fixed `/api/repos/` collection. `observe` has refused empty, `.` and `..` segments and unpaired surrogates, so encoding cannot throw and cannot name another route.
 - **`problemCode`** — `decode:1, match:1` — [FV] `formal/CodeStorageFormal/Client.lean` (problemCodeOk_bounded, isCodeTail_printable), `verify/smt/proofs/problem_code_regex_bounded.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts`, `tools/lean-differential.ts` · [TEST] `test/RequestFailures.test.ts` · [ARG] A provider's `code` passes only as `/^[a-z][a-z0-9_]{0,63}$/`: an identifier of at most 64 characters with no space, quote, slash or control character. Anything else is `undefined`, and the error falls back to the status's generic code.
 - **`httpDate`** — `decode:6, match:3` — [FUZZ] `test/ModelBased.fuzz.test.ts` · [TEST] `test/CodeStorage.test.ts` · [ARG] Fixed-width date fields are parsed in UTC and checked for calendar overflow. Unsupported formats return no retry hint.
@@ -130,6 +131,10 @@ The linter also bans, anywhere in `src/`: module-level `let` or `var`, `eval`, `
 ### `src/internal/redirects.ts`
 
 - **`withoutRedirects`** — `redirect:1` — [FV] `verify/smt/proofs/credentialed_status_gate_partition.smt2` · [FUZZ] `test/ModelBased.fuzz.test.ts` · [TEST] `test/GitProxy.test.ts`, `test/GitRemote.test.ts`, `test/CodeStorage.test.ts` · [ARG] Sets `redirect: "manual"` on the fetch transport for one effect, keeping the host's other fetch options. Every credentialed request in the package runs through it, and its caller refuses the 3xx or opaque status 0 that comes back.
+
+### `src/internal/responseScope.ts`
+
+- **`execute`** — `catch:1, net:1` — [FUZZ] `test/CodeStorage.fuzz.test.ts` · [TEST] `test/StreamFile.test.ts`, `test/RequestFailures.test.ts` · [ARG] Execute the supplied request once under the caller's redirect policy. Closing its scope aborts the transport and cancels an unused Web body without pulling bytes. Cancellation errors are discarded without logging response details.
 
 ### `src/internal/scopedGit.ts`
 

@@ -19,6 +19,13 @@ browser, a Worker, Node and Bun.
 
 **Documentation:** [`docs/`](docs/README.md) · **Contributor & Agent Guide:** [`AGENTS.md`](AGENTS.md)
 
+## Streaming a file
+
+`streamFile` returns `{ stream, blobSha, release }`. Read the stream once and
+set your own byte limit. If you only needed the metadata, run `yield* file.release`
+to close the unopened response. Releasing it again is safe. After the first
+pull, stream finalization handles interruption, early stop and completion.
+
 ## Install
 
 Version 0.1.0 is not on the npm registry yet:
@@ -178,3 +185,15 @@ See [retiring a repository](docs/README.md#retiring-a-repository) for the contra
 ## Release
 
 The manual [release workflow](.github/workflows/release.yml) verifies the source, installs the packed output in a clean consumer, and publishes that same tarball. Configure the npm GitHub Actions trusted publisher for this repository with workflow filename `release.yml` and environment `npm-publish`.
+
+## Shared lifecycle code
+
+[Smithers SDK](https://github.com/smithersai/smithers/tree/00e4e7a05958921c59b8425434b745b26abf4895/packages/effect-code-storage) maintains the
+Code Storage response scopes and stream ownership tests. This package pins those files locally so
+tests and builds work offline. `pnpm check:lifecycle` verifies their bytes against
+[`tools/sdk-lifecycle.sha256`](tools/sdk-lifecycle.sha256).
+
+To update, land the source and fixture changes in Smithers first. Copy every
+listed file from the same SDK revision, relative to the linked directory.
+Update both revision links, regenerate the checksums and run `pnpm check` and
+`pnpm test`. Keep client-specific behavior outside the pinned files.

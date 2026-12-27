@@ -1,0 +1,3 @@
+# https://github.com/smithersai/smithers/tree/00e4e7a05958921c59b8425434b745b26abf4895/packages/effect-code-storage
+d095e2299fae9cc12759dbac20bfde4c86ddd8bdeb3bc9741f80f215ccba673b  src/internal/responseScope.ts
+925455fa9ea16a026261c245bdfb73a4943c9a361341ce8a6e6fbfa974e2e751  test/StreamFile.test.ts
