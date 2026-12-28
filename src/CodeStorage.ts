@@ -503,7 +503,7 @@ export interface CreatedBranch {
  * @since 0.2.0
  */
 export interface ReadDiffOptions {
-  /** The branch, tag or commit whose changes to read. */
+  /** The branch, tag or commit whose changes to read. Empty fails with invalid_argument before HTTP. */
   readonly ref: string
   /** Namespace of `ref`; omitted means the default namespace. */
   readonly namespace?: RefNamespace | undefined
@@ -512,7 +512,7 @@ export interface ReadDiffOptions {
    * An empty string fails with invalid_argument before HTTP.
    */
   readonly base?: string | undefined
-  /** Namespace of `base`; omitted means the default namespace. */
+  /** Namespace of `base`; omitted means the default namespace. Without a `base` it fails with invalid_argument. */
   readonly baseNamespace?: RefNamespace | undefined
   /** Files or directories to keep; omitted or empty means every change. */
   readonly paths?: ReadonlyArray<string> | undefined
@@ -1283,8 +1283,11 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           repo,
           Effect.gen(function*() {
             const maxBytes = options.maxBytes ?? maxJsonBytes
-            // Code Storage reads an empty base as no base, and answers with ref's own commit.
-            if (!isReadLimit(maxBytes) || options.base === "") {
+            // An empty ref or base, or a namespace for no base, could answer with another diff than the one asked for.
+            if (
+              !isReadLimit(maxBytes) || options.ref === "" || options.base === "" ||
+              (options.base === undefined && options.baseNamespace !== undefined)
+            ) {
               return yield* new CodeStorageError({ operation: "readDiff", code: "invalid_argument" })
             }
             const request = HttpClientRequest.get(url(repo, "/diff")).pipe(
@@ -1302,8 +1305,9 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             const response = yield* send("readDiff", repo, ["git:read"], request)
             const { body, bytesRead } = yield* readJson("readDiff", response, DiffJson, { maxBytes, code: "too_large" })
             const baseSha = present(body.base_sha)
-            // Without the base's commit, the answer may be ref's own commit alone: not the diff asked for.
-            if (options.base !== undefined && baseSha === undefined) {
+            const mergeBaseSha = present(body.merge_base_sha)
+            // Without both commits, the answer may be ref's own commit alone: not the diff asked for.
+            if (options.base !== undefined && (baseSha === undefined || mergeBaseSha === undefined)) {
               return yield* new CodeStorageError({
                 operation: "readDiff",
                 code: "invalid_response",
@@ -1313,7 +1317,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             return {
               sha: body.sha,
               baseSha,
-              mergeBaseSha: present(body.merge_base_sha),
+              mergeBaseSha,
               stats: body.stats,
               files: body.files.map((file) => ({
                 ...changedFile(file),

@@ -348,6 +348,8 @@ describe("@smthrs/effect-code-storage CodeStorage ES256 client fuzz invariants",
                     new Response(
                       JSON.stringify({
                         sha: "a".repeat(40),
+                        base_sha: "b".repeat(40),
+                        merge_base_sha: "c".repeat(40),
                         stats: { files: 0, additions: 0, deletions: 0, changes: 0 },
                         files: [],
                         filtered_files: []

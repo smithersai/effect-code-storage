@@ -126,14 +126,24 @@ describe("readDiff", () => {
     }
   )
 
-  test("an empty base fails before any request, instead of reading the ref's own commit", async () => {
+  test.each<CodeStorage.ReadDiffOptions>([
+    { ref: "" },
+    { ref: "", base: "main" },
+    { ref: "f", base: "" },
+    { ref: "f", baseNamespace: "ephemeral" }
+  ])("%j names no diff, so it fails before any request instead of reading another one", async (options) => {
     const h = harness(Response.json(answer))
-    expect(await h.fail({ ref: "f", base: "" })).toMatchObject({ operation: "readDiff", code: "invalid_argument" })
+    expect(await h.fail(options)).toMatchObject({ operation: "readDiff", code: "invalid_argument" })
     expect(h.seen).toEqual([])
   })
 
-  test.each([undefined, ""])("with a base, an answer whose base_sha is %j is invalid_response", async (base_sha) => {
-    const h = harness(Response.json({ ...answer, base_sha }))
+  test.each([
+    { base_sha: undefined },
+    { base_sha: "" },
+    { merge_base_sha: undefined },
+    { merge_base_sha: "" }
+  ])("with a base, an answer with %o is invalid_response", async (missing) => {
+    const h = harness(Response.json({ ...answer, ...missing }))
     expect(await h.fail({ ref: "f", base: "main" })).toMatchObject({
       operation: "readDiff",
       code: "invalid_response",

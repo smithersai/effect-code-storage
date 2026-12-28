@@ -285,14 +285,14 @@ interface Diff {
   trees, symlinks and submodules, with `type` and git's six-digit `mode`.
 - A `readDiff` answer over `maxBytes` (default 8 MiB of JSON) fails `too_large`,
   never a partial diff: narrow it with `paths` or raise the cap. `omitted` lists
-  changes Code Storage sent no patch for, by size or file type. An empty `base`
-  fails `invalid_argument`, and an answer that doesn't name the commit `base`
-  resolved to fails `invalid_response`: it may be `ref`'s own commit alone.
-- `readDiff` leaves out two things Code Storage sends or does: `is_eof`, whether
-  a file ends with a newline, which a patch shows with `\ No newline at end of
-  file`; and, unless `gitApply` is true, whitespace changes it suppresses for
-  review. So a diff without `gitApply` can miss a change that matters in Python
-  or Makefiles.
+  changes Code Storage sent no patch for, by size or file type. An empty `ref`
+  or `base`, or a `baseNamespace` without a `base`, fails `invalid_argument`.
+  With a `base`, an answer that doesn't name both the commit it resolved to and
+  the merge base fails `invalid_response`: it may be `ref`'s own commit alone.
+- Unless `gitApply` is true, Code Storage may leave whitespace changes out of the
+  patches, so a diff can miss a change that matters in Python or Makefiles.
+  `readDiff` doesn't return the provider's `is_eof`, whether a file ends with a
+  newline.
 - A page that promises more results must include a nonempty `next_cursor`. Pass
   its value back unchanged. Invalid UTF-8 in a JSON result fails with `invalid_response`.
 - `readFile` enforces `maxBytes` on the bytes the HTTP client delivers. When the
