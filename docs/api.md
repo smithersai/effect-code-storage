@@ -91,7 +91,8 @@ interface Client {
 - `readDiff(repo, { ref, base })` reads what `ref` changed since it split from
   `base`, as `git diff base...ref` does, through `GET /api/repos/<repo>/diff`
   with a `git:read` token. Without `base` it reads `ref`'s own commit against
-  its parent. See [review a branch](guides/review-a-branch.md).
+  its parent. Whitespace changes may be missing unless `gitApply` is true. See
+  [review a branch](guides/review-a-branch.md).
 
 Every API operation rejects a malformed repository name with
 `invalid_argument` before it signs a token or sends HTTP: a name containing an
@@ -284,7 +285,14 @@ interface Diff {
   trees, symlinks and submodules, with `type` and git's six-digit `mode`.
 - A `readDiff` answer over `maxBytes` (default 8 MiB of JSON) fails `too_large`,
   never a partial diff: narrow it with `paths` or raise the cap. `omitted` lists
-  changes Code Storage sent no patch for, by size or file type.
+  changes Code Storage sent no patch for, by size or file type. An empty `base`
+  fails `invalid_argument`, and an answer that doesn't name the commit `base`
+  resolved to fails `invalid_response`: it may be `ref`'s own commit alone.
+- `readDiff` leaves out two things Code Storage sends or does: `is_eof`, whether
+  a file ends with a newline, which a patch shows with `\ No newline at end of
+  file`; and, unless `gitApply` is true, whitespace changes it suppresses for
+  review. So a diff without `gitApply` can miss a change that matters in Python
+  or Makefiles.
 - A page that promises more results must include a nonempty `next_cursor`. Pass
   its value back unchanged. Invalid UTF-8 in a JSON result fails with `invalid_response`.
 - `readFile` enforces `maxBytes` on the bytes the HTTP client delivers. When the

@@ -507,7 +507,10 @@ export interface ReadDiffOptions {
   readonly ref: string
   /** Namespace of `ref`; omitted means the default namespace. */
   readonly namespace?: RefNamespace | undefined
-  /** The branch, tag or commit to compare against; omitted means `ref`'s parent. */
+  /**
+   * The branch, tag or commit to compare against; omitted means `ref`'s parent.
+   * An empty string fails with invalid_argument before HTTP.
+   */
   readonly base?: string | undefined
   /** Namespace of `base`; omitted means the default namespace. */
   readonly baseNamespace?: RefNamespace | undefined
@@ -515,7 +518,7 @@ export interface ReadDiffOptions {
   readonly paths?: ReadonlyArray<string> | undefined
   /**
    * Makes the files' `patch`es, joined in order, a patch `git apply` accepts on
-   * the base. Off, Code Storage suppresses whitespace changes for review.
+   * the merge base. Off, Code Storage suppresses whitespace changes for review.
    */
   readonly gitApply?: boolean | undefined
   /**
@@ -1280,18 +1283,17 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           repo,
           Effect.gen(function*() {
             const maxBytes = options.maxBytes ?? maxJsonBytes
-            if (!isReadLimit(maxBytes)) {
+            // Code Storage reads an empty base as no base, and answers with ref's own commit.
+            if (!isReadLimit(maxBytes) || options.base === "") {
               return yield* new CodeStorageError({ operation: "readDiff", code: "invalid_argument" })
             }
             const request = HttpClientRequest.get(url(repo, "/diff")).pipe(
               HttpClientRequest.setUrlParams({
                 ...params({
                   ref: options.ref,
-                  ref_is_ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                  ref_is_ephemeral: ephemeralParam(options.namespace),
                   base_ref: options.base,
-                  base_is_ephemeral: options.baseNamespace === undefined
-                    ? undefined
-                    : options.baseNamespace === "ephemeral",
+                  base_is_ephemeral: ephemeralParam(options.baseNamespace),
                   git_apply_compatible: options.gitApply
                 }),
                 path: options.paths ?? []
@@ -1299,9 +1301,18 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             )
             const response = yield* send("readDiff", repo, ["git:read"], request)
             const { body, bytesRead } = yield* readJson("readDiff", response, DiffJson, { maxBytes, code: "too_large" })
+            const baseSha = present(body.base_sha)
+            // Without the base's commit, the answer may be ref's own commit alone: not the diff asked for.
+            if (options.base !== undefined && baseSha === undefined) {
+              return yield* new CodeStorageError({
+                operation: "readDiff",
+                code: "invalid_response",
+                status: response.status
+              })
+            }
             return {
               sha: body.sha,
-              baseSha: present(body.base_sha),
+              baseSha,
               mergeBaseSha: present(body.merge_base_sha),
               stats: body.stats,
               files: body.files.map((file) => ({

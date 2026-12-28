@@ -126,6 +126,21 @@ describe("readDiff", () => {
     }
   )
 
+  test("an empty base fails before any request, instead of reading the ref's own commit", async () => {
+    const h = harness(Response.json(answer))
+    expect(await h.fail({ ref: "f", base: "" })).toMatchObject({ operation: "readDiff", code: "invalid_argument" })
+    expect(h.seen).toEqual([])
+  })
+
+  test.each([undefined, ""])("with a base, an answer whose base_sha is %j is invalid_response", async (base_sha) => {
+    const h = harness(Response.json({ ...answer, base_sha }))
+    expect(await h.fail({ ref: "f", base: "main" })).toMatchObject({
+      operation: "readDiff",
+      code: "invalid_response",
+      status: 200
+    })
+  })
+
   test("an answer without filtered_files is invalid_response, not a diff that hides them", async () => {
     const { filtered_files: _, ...partial } = answer
     expect(await harness(Response.json(partial)).fail({ ref: "f" })).toMatchObject({ code: "invalid_response" })

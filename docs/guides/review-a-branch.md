@@ -22,6 +22,7 @@ const review = Effect.gen(function*() {
 - Read `omitted` too. Code Storage sends no patch for a file it filters by size
   or type, and `files` alone doesn't show that it changed.
 - `gitApply: true` makes the patches, joined in order, fit `git apply` on the
-  base. Without it whitespace changes may be suppressed for review.
+  merge base, `diff.mergeBaseSha`. Without it whitespace changes may be
+  suppressed, so set it when a change of indentation matters.
 - An answer over `maxBytes` (default 8 MiB of JSON) fails `too_large`. Narrow it
   with `paths`, or raise the cap. An empty `paths` is no filter.
