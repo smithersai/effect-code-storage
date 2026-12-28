@@ -55,7 +55,8 @@ text = text.replace("#audit_proof\n", "#audit_proof\n  planted_unsound\n", 1)
 path.write_text(text)
 PY
 (cd "$scratch/formal" && lake build >"$scratch/planted.log" 2>&1); must_fail $? "a planted sorry fails the build"
-grep -m1 "non-standard axiom" "$scratch/planted.log"
+# Any broken build exits nonzero; only the audit's own message shows that the audit did the rejecting.
+grep -m1 "non-standard axiom" "$scratch/planted.log"; gate $? "#audit_proof rejects the planted theorem"
 
 step "Lean <-> TypeScript differential oracle"
 node tools/lean-differential.ts --cases 2000; gate $? "differential, fixed seed"

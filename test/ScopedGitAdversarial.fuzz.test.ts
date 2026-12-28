@@ -80,8 +80,8 @@ const testPem = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" })
   .privateKey.export({ type: "pkcs8", format: "pem" })
   .toString()
 
-describe("@smthrs/effect-code-storage adversarial fuzz invariants (1,200+ cases)", () => {
-  it("fuzzes scopedGit.validBranch against formal reference oracle over 1,200+ adversarial branch & UTF-16 cases", () => {
+describe(`@smthrs/effect-code-storage adversarial fuzz invariants (${cases} cases per property)`, () => {
+  it(`fuzzes scopedGit.validBranch against formal reference oracle over ${cases} adversarial branch & UTF-16 cases`, () => {
     const rng = makeRng(baseSeed)
     const tokens = [
       "main",
@@ -225,7 +225,7 @@ describe("@smthrs/effect-code-storage adversarial fuzz invariants (1,200+ cases)
     expect(rejectedCount).toBeGreaterThan(100)
   })
 
-  it("fuzzes CodeStorage repository name & path validation over 1,200+ adversarial paths and surrogates", async () => {
+  it(`fuzzes CodeStorage repository name & path validation over ${cases} adversarial paths and surrogates`, async () => {
     const rng = makeRng(baseSeed + 17)
     let httpCalls = 0
     const fakeHttp = HttpClient.make((req) => {
@@ -293,7 +293,7 @@ describe("@smthrs/effect-code-storage adversarial fuzz invariants (1,200+ cases)
     )
   })
 
-  it("fuzzes bounded.readPackets and bounded.readAtMost chunk-split invariance over 1,200+ arbitrary partitions", async () => {
+  it(`fuzzes bounded.readPackets and bounded.readAtMost chunk-split invariance over ${cases} arbitrary partitions`, async () => {
     const rng = makeRng(baseSeed + 31)
     const payloadPool = ["alpha\n", "want 0123456789abcdef0123456789abcdef01234567\n", "done\n", "x", ""]
 
@@ -347,7 +347,7 @@ describe("@smthrs/effect-code-storage adversarial fuzz invariants (1,200+ cases)
     }
   })
 
-  it("fuzzes scopedGit.negotiation with 1,200+ mutated wire sequences: strips all haves, enforces tip-only wants, never throws", () => {
+  it(`fuzzes scopedGit.negotiation with ${cases} mutated wire sequences: strips all haves, enforces tip-only wants, never throws`, () => {
     const rng = makeRng(baseSeed + 79)
     const tip = "0123456789abcdef0123456789abcdef01234567"
     const other = "fedcba9876543210fedcba9876543210fedcba98"

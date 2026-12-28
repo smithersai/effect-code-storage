@@ -19,7 +19,7 @@ Guidance for contributors and autonomous coding agents working in `smithersai/ef
 - `SAFETY.md` — the safety audit: every trust-boundary operation in `src/`, grouped by `(file, scope)`, with its proof tiers (`[FV]`, `[FUZZ]`, `[TEST]`, `[ARG]`). `scripts/check-safety-audit.py` fails CI on any drift between it and `src/`.
 - `scripts/check-lean-hygiene.py` — no escape hatches in `formal/`, and every public theorem listed in `#audit_proof`.
 - `tools/lean-differential.ts` — Lean <-> TypeScript differential fuzzer over 7 targets.
-- `bench/run.ts` — reproducible microbenchmark harness: a 0-tolerance parity gate, then cold latency and interleaved warm samples (p50/p95/p99/IQR, ops/sec, MB/s).
+- `bench/run.ts` — reproducible microbenchmark harness: a 0-tolerance parity gate, then the first timed call and interleaved warm samples (p50/p95/p99/IQR, ops/sec, MB/s).
 - `test/` — Vitest unit, browser-bundle, and fuzz suites (`*.fuzz.test.ts`): adversarial, and model-based (`ModelBased.fuzz.test.ts` checks on the production code the properties the proofs state).
 - `skills/effect-code-storage/SKILL.md` — the user-facing agent skill (install by packed tarball, entry point, offline example). `examples/offline-head.ts` — the offline, read-only example it embeds. `test/Skill.test.ts` fails when the skill, the README install path, the example or its output drift apart.
 - `.agents/uphill/` — Uphill metrics (`uphill.yaml`, `metrics/quality.mjs`), accepted baselines and targets (`uphill.baseline.yaml`), and the rules they imply (`rules.md`).
@@ -49,8 +49,8 @@ pnpm check                 # Typecheck src, test, and bench with vibelang
 pnpm circular              # Verify zero circular imports
 pnpm lint                  # ESLint (max-warnings=0) + dprint check
 pnpm test                  # Full Vitest suite with 100% coverage thresholds
-pnpm test:fuzz             # Deep fuzzing: 1,500 cases per property on the fixed seed
-pnpm bench                 # Parity gate, then hot-path benchmarks (cold, p50/p95/p99/IQR, ops/sec)
+pnpm test:fuzz             # Deep fuzzing: 1,500 cases per seeded property (150 for the copy bound) on the fixed seed
+pnpm bench                 # Parity gate, then hot-path benchmarks (first timed call, p50/p95/p99/IQR, ops/sec)
 pnpm bench -- --smoke      # Fast benchmark smoke check for CI
 pnpm formal                # Build the Lean 4 proofs, the axiom audit and the oracle (`cd formal && lake build`)
 pnpm verify:lean-hygiene   # No sorry/admit/axiom/native_decide; every public theorem in #audit_proof

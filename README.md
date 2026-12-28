@@ -150,9 +150,11 @@ Every number below is the output of the command beside it (the benchmark latenci
 
 What the proofs cover: `validBranch` confines a scoped guest to one ref and cannot inject a line or capability; `validRepo` cannot reach another repository's route; `negotiation` strips every `have` and admits only the branch tip; a pkt-line length reads back as written; `readAtMost` returns exactly the first `maxBytes` bytes however the network cuts the stream; `readPackets` copies each byte at most 3 times; a credentialed answer is read only for statuses 1 to 299; a token lives 300 seconds; a default remote URL never equals an ephemeral one.
 
-Benchmarks, 300 interleaved warm samples each after the parity gate (latency per call in microseconds):
+The `readPackets` copy-bound property is the exception to the fuzzing count above: it runs a tenth of the configured cases (at least 24), so 150 under `pnpm test:fuzz`. Plain `pnpm test` defaults to 250 configured cases.
 
-| Benchmark                                            |  Cold |   p50 |    p95 |    p99 |   IQR |   ops/sec |   MB/s |
+Benchmarks, 300 interleaved warm samples each after the parity gate (latency per call in microseconds). First is the first timed call; the parity gate has already run the same code, so it is not a cold start:
+
+| Benchmark                                            | First |   p50 |    p95 |    p99 |   IQR |   ops/sec |   MB/s |
 | ---------------------------------------------------- | ----: | ----: | -----: | -----: | ----: | --------: | -----: |
 | `scopedGit.validBranch` (4 valid branches)           | 110.7 |  0.90 |   1.33 |   1.55 |  0.27 | 1,035,616 |      - |
 | `scopedGit.validBranch` (8 adversarial rejections)   |  68.1 |  9.13 |  10.37 |  10.98 |  0.92 |   107,776 |      - |

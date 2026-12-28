@@ -6,7 +6,8 @@
  *   on a seeded corpus, and one mismatch fails the run before anything is timed. A fast wrong answer is not a result.
  * - Every timed batch returns a checksum that must equal the value the gate established: a benchmark that starts
  *   computing something else mid-run fails too.
- * - Cold latency (the first call, before any warmup) is reported next to the warm distribution.
+ * - The first timed call (`coldUs` in the JSON output) is reported next to the warm distribution. The parity gate has
+ *   already run the same code in this process, so it is not a cold start.
  * - Warm samples are interleaved round-robin across benchmarks, so drift (GC, thermal, a noisy neighbour) lands on
  *   all of them, not on whichever ran last.
  * - Batching inside each timed sample stays well above timer quantization noise.
@@ -407,7 +408,7 @@ const main = async () => {
     }
   }
 
-  // Cold: the first call of each, before anything has been compiled for it.
+  // The first timed call of each. The parity gate has already run this code, so this is not a cold start.
   const coldUs: Array<number> = []
   for (const bench of benches) {
     const t0 = performance.now()
@@ -473,7 +474,7 @@ const main = async () => {
   )
   process.stdout.write(`${"=".repeat(width)}\n`)
   process.stdout.write(
-    `${"Benchmark".padEnd(50)} ${"cold (us)".padStart(10)} ${"p50 (us)".padStart(9)} ${"p95 (us)".padStart(9)} ${
+    `${"Benchmark".padEnd(50)} ${"first (us)".padStart(10)} ${"p50 (us)".padStart(9)} ${"p95 (us)".padStart(9)} ${
       "p99 (us)".padStart(9)
     } ${"IQR (us)".padStart(9)} ${"ops/sec".padStart(11)} ${"MB/s".padStart(7)}\n`
   )
