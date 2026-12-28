@@ -133,8 +133,13 @@ def check(root: pathlib.Path) -> Tuple[List[str], Dict[str, int]]:
         problems.append(f"{FORMAL}/{LIBRARY}/Audit.lean: `#audit_proof` lists a theorem twice")
 
     root_file = root / FORMAL / f"{LIBRARY}.lean"
-    modules = sorted(path.stem for path in (root / FORMAL / LIBRARY).glob("*.lean"))
-    imports = re.findall(rf"^import {LIBRARY}\.(\w+)", root_file.read_text(encoding="utf-8"), re.M) if root_file.is_file() else []
+    library = root / FORMAL / LIBRARY
+    modules = sorted(
+        ".".join(path.relative_to(library).with_suffix("").parts)
+        for path in files if library in path.parents
+    )
+    source = strip(root_file.read_text(encoding="utf-8")) if root_file.is_file() else []
+    imports = set(re.findall(rf"^\s*import\s+{LIBRARY}\.([\w.']+)", "\n".join(source), re.M))
     for module in modules:
         if module not in imports:
             problems.append(f"{FORMAL}/{LIBRARY}.lean does not import {LIBRARY}.{module}")
@@ -181,6 +186,20 @@ def self_test(root: pathlib.Path) -> List[str]:
         (tree / FORMAL / LIBRARY / "Orphan.lean").write_text("theorem orphan : 1 = 1 := rfl\n", encoding="utf-8")
         if not any("does not import" in problem for problem in check(tree)[0]):
             failures.append("an unimported module: not reported")
+        target = tree / FORMAL / f"{LIBRARY}.lean"
+        with target.open("a", encoding="utf-8") as source:
+            source.write(f"\n/-\nimport {LIBRARY}.Orphan\n-/\n")
+        if not any("does not import" in problem for problem in check(tree)[0]):
+            failures.append("an import inside a block comment counted as real")
+        nested = tree / FORMAL / LIBRARY / "Nested"
+        nested.mkdir()
+        (nested / "Helper.lean").write_text("def helper := 1\n", encoding="utf-8")
+        if not any("does not import CodeStorageFormal.Nested.Helper" in problem for problem in check(tree)[0]):
+            failures.append("an unimported nested module: not reported")
+        with target.open("a", encoding="utf-8") as source:
+            source.write(f"import {LIBRARY}.Nested.Helper\n")
+        if any("does not import CodeStorageFormal.Nested.Helper" in problem for problem in check(tree)[0]):
+            failures.append("a valid nested module import was ignored")
         tree = scratch / "comment"
         shutil.copytree(root / FORMAL, tree / FORMAL, ignore=shutil.ignore_patterns(".lake"))
         target = tree / FORMAL / LIBRARY / "Client.lean"
@@ -200,7 +219,7 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         if not failures:
-            print("self-test: the Lean hygiene checker fails closed on 5 mutations and ignores comments")
+            print("self-test: the Lean hygiene checker fails closed on 7 mutations and ignores comments")
         return 1 if failures else 0
     problems, counts = check(REPO_ROOT)
     for problem in problems:
