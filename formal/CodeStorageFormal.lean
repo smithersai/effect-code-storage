@@ -17,7 +17,8 @@
     Bounded      `readAtMost`: prefix correctness, the byte cap, truncation, chunk-split invariance.
     Client       Status gates of credentialed requests, the token lifetime window, provider-code
                  sanitization, and namespace separation across every pair of repositories.
-    Witness      Concrete executable witnesses: the models are neither vacuously true nor false.
+    Witness      Witnesses for `validBranch`, `validRepo` and `negotiation`: the models are neither
+                 vacuously true nor false.
     Audit        `#audit_proof`: every public theorem depends on standard axioms only.
 
   `Oracle.lean` is the executable differential oracle (`lake exe oracle`).

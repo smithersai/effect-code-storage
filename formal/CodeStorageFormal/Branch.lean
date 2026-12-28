@@ -157,40 +157,47 @@ theorem scopedRef_prefix_confined (b : List CodeUnit) :
   simp
 
 private theorem refsHeadsPrefix_no_framing :
-    ∀ c ∈ refsHeadsPrefix, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace := by
+    ∀ c ∈ refsHeadsPrefix, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace ∧
+      c > 0x20 ∧ c ≠ chDel := by
   decide
 
 private theorem refsHeadsPrefix_segments_safe :
     ∀ seg ∈ (splitSlash refsHeadsPrefix).dropLast,
-      seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot] := by
+      seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot] ∧
+      seg.head? ≠ some chDot ∧ endsWithLock seg = false := by
   decide
 
 /-- Full ref-path confinement: `refs/heads/<branch>` for any valid branch has
-    well-formed UTF-16, zero control/framing/NUL bytes, and zero path-escape segments
-    (no empty, `.`, `..`, dot-prefixed, or `.lock` segments). -/
+    well-formed UTF-16, no C0 control, space or DEL code units (so no NUL or framing characters),
+    and no empty, `.`, `..`, dot-prefixed, or `.lock`-suffixed segments. -/
 theorem scopedRef_safe {b : List CodeUnit} (h : validBranch b = true) :
     validUtf16 (scopedRef b) = true ∧
-    (∀ c ∈ scopedRef b, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace) ∧
+    (∀ c ∈ scopedRef b, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace ∧
+      c > 0x20 ∧ c ≠ chDel) ∧
     (∀ seg ∈ splitSlash (scopedRef b),
-      seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot]) := by
+      seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot] ∧
+      seg.head? ≠ some chDot ∧ endsWithLock seg = false) := by
   have hpre_utf16 : validUtf16 refsHeadsPrefix = true := by decide
   have hutf16 : validUtf16 (scopedRef b) = true :=
     validUtf16_append refsHeadsPrefix b hpre_utf16 (validBranch_validUtf16 h)
-  have hchars : ∀ c ∈ scopedRef b, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace := by
+  have hchars : ∀ c ∈ scopedRef b, c ≠ chNul ∧ c ≠ chLf ∧ c ≠ chCr ∧ c ≠ chSpace ∧
+      c > 0x20 ∧ c ≠ chDel := by
     intro c hc
     unfold scopedRef at hc
     rcases List.mem_append.mp hc with hpre | hb
     · exact refsHeadsPrefix_no_framing c hpre
-    · exact validBranch_no_pkt_framing_chars h c hb
-  have hsegs : ∀ seg ∈ splitSlash (scopedRef b), seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot] := by
+    · have ⟨h1, h2, h3, h4⟩ := validBranch_no_pkt_framing_chars h c hb
+      exact ⟨h1, h2, h3, h4, validBranch_no_control_or_space h c hb⟩
+  have hsegs : ∀ seg ∈ splitSlash (scopedRef b),
+      seg ≠ [] ∧ seg ≠ [chDot] ∧ seg ≠ [chDot, chDot] ∧
+      seg.head? ≠ some chDot ∧ endsWithLock seg = false := by
     intro seg hseg
     unfold scopedRef at hseg
     have hsplit := splitSlash_append_prefix refsHeadsPrefix b (by decide)
     rw [hsplit] at hseg
     rcases List.mem_append.mp hseg with hpre | hb
     · exact refsHeadsPrefix_segments_safe seg hpre
-    · have ⟨h1, h2, h3, _, _⟩ := validBranch_every_segment_confined h seg hb
-      exact ⟨h1, h2, h3⟩
+    · exact validBranch_every_segment_confined h seg hb
   exact ⟨hutf16, hchars, hsegs⟩
 
 end CodeStorageFormal

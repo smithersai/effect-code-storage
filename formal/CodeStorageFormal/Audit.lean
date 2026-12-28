@@ -77,6 +77,9 @@ namespace CodeStorageFormal
   validBranch_rejects_lf
   validBranch_rejects_high_surrogate
   validBranch_rejects_low_surrogate
+  validRepo_ok
+  validRepo_rejects_dotdot
+  negotiation_strips_have
   sendOutcome_success_iff
   sendOutcome_redirect_iff
   remoteGate_read_iff

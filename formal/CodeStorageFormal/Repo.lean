@@ -27,14 +27,23 @@ theorem validRepo_no_escape_segments {r : List CodeUnit} (h : validRepo r = true
   exact ⟨hs.1.1, hs.1.2, hs.2⟩
 
 theorem validRepo_nonempty_and_no_edge_slash {r : List CodeUnit} (h : validRepo r = true) :
-    r ≠ [] ∧ r.head? ≠ some chSlash := by
+    r ≠ [] ∧ r.head? ≠ some chSlash ∧ r.getLast? ≠ some chSlash := by
   have hseg := validRepo_no_escape_segments h
   have hnothead : (splitSlash r).head? ≠ some [] := by
     intro hh
     have hmem : [] ∈ splitSlash r := List.mem_of_head? hh
     exact (hseg [] hmem).1 rfl
+  have hnotlast : r.getLast? ≠ some chSlash := by
+    intro hsl
+    have hsplit := splitSlash_append_prefix r [] hsl
+    rw [List.append_nil] at hsplit
+    have hmem : [] ∈ splitSlash r := by
+      rw [hsplit]
+      exact List.mem_append.mpr (Or.inr (by simp [splitSlash]))
+    exact (hseg [] hmem).1 rfl
   exact ⟨fun hnil => hnothead ((splitSlash_head_empty_iff r).mpr (Or.inl hnil)),
-         fun hsl => hnothead ((splitSlash_head_empty_iff r).mpr (Or.inr hsl))⟩
+         fun hsl => hnothead ((splitSlash_head_empty_iff r).mpr (Or.inr hsl)),
+         hnotlast⟩
 
 /-- `".git"` as UTF-16 code units. -/
 def dotGitSuffix : List CodeUnit :=
