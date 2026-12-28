@@ -197,3 +197,13 @@ To update, land the source and fixture changes in Smithers first. Copy every
 listed file from the same SDK revision, relative to the linked directory.
 Update both revision links, regenerate the checksums and run `pnpm check` and
 `pnpm test`. Keep client-specific behavior outside the pinned files.
+
+## Checking the documented behavior
+
+The delete tests use a local HTTP server. They check that a lost response counts as one transport failure
+with no automatic retry. If reading an error body fails, the original HTTP status is preserved.
+
+After installing dependencies, run `pnpm test` from the repository root.
+
+See [DeleteRepo.test.ts](test/DeleteRepo.test.ts).
+Update this page in the same change as a [linked test](.smithers/doc-tests.json).
