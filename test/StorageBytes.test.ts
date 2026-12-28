@@ -32,9 +32,16 @@ test("a declared length below the cap does not pad a shorter body", async () => 
   const body = new Response("abc", { headers: { "Content-Length": "9" } })
   expect((await read(body, 9)).bytes).toEqual(utf8("abc"))
 })
-test("an unparseable content length leaves the actual byte stream authoritative", async () => {
-  const body = new Response("abc", { headers: { "Content-Length": "unknown" } })
-  expect((await read(body, 3)).bytes).toEqual(utf8("abc"))
+test.each(["unknown", "1e3", "0x10", "+4", "3.5", "Infinity"])(
+  "an invalid Content-Length of %s leaves the actual byte stream authoritative",
+  async (length) => {
+    const body = new Response("abc", { headers: { "Content-Length": length } })
+    expect((await read(body, 3)).bytes).toEqual(utf8("abc"))
+  }
+)
+test("a decimal content length with leading zeros still counts toward the cap", async () => {
+  const body = new Response("abc", { headers: { "Content-Length": "0004" } })
+  expect(await fail(body, 3)).toMatchObject({ code: "too_large", size: 4 })
 })
 test("a tiny file can use the largest safe limit without preallocating that budget", async () => {
   expect((await read(new Response("a"), Number.MAX_SAFE_INTEGER)).bytes).toEqual(utf8("a"))

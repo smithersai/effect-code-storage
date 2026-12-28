@@ -1037,8 +1037,9 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             // Fetch may decode the body while retaining the wire length. Only identity
             // lengths describe file bytes. In every case the stream enforces maxBytes.
             const encoding = response.headers["content-encoding"]?.trim().toLowerCase()
-            const declared = encoding === undefined || encoding === "identity" ?
-              Number(response.headers["content-length"]) :
+            const length = response.headers["content-length"] ?? ""
+            const declared = (encoding === undefined || encoding === "identity") && /^\d+$/.test(length) ?
+              Number(length) :
               Number.NaN
             if (declared > options.maxBytes) {
               return yield* new CodeStorageError({
