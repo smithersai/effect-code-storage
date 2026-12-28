@@ -46,17 +46,25 @@ test.each(["default", "ephemeral"] as const)("creation selects both namespaces: 
   })
 })
 
-test.each(["default", "ephemeral"] as const)("read operations select the %s namespace", async (namespace) => {
+test.each(
+  [
+    { namespace: undefined, expected: null },
+    { namespace: "default", expected: "false" },
+    { namespace: "ephemeral", expected: "true" }
+  ] as const
+)("read operations encode namespace $namespace", async ({ expected, namespace }) => {
   const calls = [
     (client: CodeStorage.Client) => client.listFiles("github/o/r", { ref: "conversation", namespace }),
     (client: CodeStorage.Client) =>
       client.readFile("github/o/r", { ref: "conversation", path: "README.md", maxBytes: 64, namespace }),
+    (client: CodeStorage.Client) =>
+      client.streamFile("github/o/r", { ref: "conversation", path: "README.md", namespace }),
     (client: CodeStorage.Client) => client.listCommits("github/o/r", { ref: "conversation", namespace }),
     (client: CodeStorage.Client) => client.listBranches("github/o/r", { namespace })
   ]
   for (const call of calls) {
     const sent = await capture(call)
-    expect(new URL(sent.url).searchParams.get("ephemeral")).toBe(String(namespace === "ephemeral"))
+    expect(new URL(sent.url).searchParams.get("ephemeral")).toBe(expected)
   }
 })
 

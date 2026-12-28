@@ -66,7 +66,7 @@ PLACEHOLDERS = ("todo", "tbd", "fixme", "placeholder", "lorem", "xxx")
 
 # Operation classes: name -> patterns over comment-free source lines.
 OPERATIONS: Dict[str, Tuple[str, ...]] = {
-    "net": (r"\bclient\.execute\(", r"\bHttpClientRequest\.(?:get|post|put|del|delete|patch|head)\("),
+    "net": (r"\bclient\.execute\(", r"\bHttpClient\.withScope\(client\)\.execute\(", r"\bHttpClientRequest\.(?:get|post|put|del|delete|patch|head)\("),
     "cred": (
         r"\bRedacted\.(?:value|make)\(",
         r"\bbearerToken\(",
@@ -433,6 +433,13 @@ def self_test(root: pathlib.Path) -> List[str]:
         expect("a new scope with a credential operation", tree, "unaudited scope")
 
         tree = fresh()
+        source = tree / SCAN_DIR / "internal" / "responseScope.ts"
+        text = source.read_text(encoding="utf-8")
+        scoped = "HttpClient.withScope(client).execute(request)"
+        source.write_text(text.replace(scoped, f"({scoped}, {scoped})"), encoding="utf-8")
+        expect("a second scoped HTTP request", tree, "signature drift")
+
+        tree = fresh()
         source = tree / SCAN_DIR / "internal" / "bounded.ts"
         text = source.read_text(encoding="utf-8")
         marker = "  const bytes = new Uint8Array(size)\n"
@@ -523,7 +530,7 @@ def main() -> int:
         for failure in failures:
             print(f"FAIL: {failure}", file=sys.stderr)
         if not failures:
-            print("self-test: the safety audit linter fails closed on 13 mutations")
+            print("self-test: the safety audit linter fails closed on 14 mutations")
         return 1 if failures else 0
 
     problems, actual = check(REPO_ROOT)

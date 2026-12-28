@@ -45,6 +45,7 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Metric from "effect/Metric"
 import * as Redacted from "effect/Redacted"
+import * as Result from "effect/Result"
 import * as Stream from "effect/Stream"
 import * as GitRemote from "./GitRemote.ts"
 import { readAtMost } from "./internal/bounded.ts"
@@ -105,7 +106,8 @@ export interface UploadPackOptions {
  * `refused`) and `outcome` (`ok`, `refused`, the upstream's status class
  * such as `4xx`, `transport` when it didn't answer, `redirect` when it
  * answered 3xx, or `broken` when its answer broke off), once the answer's
- * body has ended.
+ * body has ended. A scoped discovery failure can also carry a fixed
+ * `GitRemoteError` code such as `ref_not_found` or `invalid_response`.
  *
  * @category observability
  * @since 0.2.0
@@ -142,6 +144,14 @@ export const classify = (method: string, url: string): Service | undefined => {
 }
 
 const statusClass = (status: number) => `${Math.floor(status / 100)}xx`
+
+/** Describe a failed lookup without including any ref or upstream text in telemetry. */
+const lookupOutcome = ({ code, status }: GitRemote.GitRemoteError): string => {
+  if (status === undefined) return code
+  if (isRedirect(status)) return "redirect"
+  if (status >= 400) return statusClass(status)
+  return code === "transport" ? "broken" : code
+}
 
 /**
  * Answers one request from a guest by sending it to `upstream` with its
@@ -208,17 +218,17 @@ export const uploadPack = (
         yield* done("refused", 403)
         return HttpServerResponse.empty({ status: 403 })
       }
-      const tip = yield* GitRemote.ref(upstream, branch).pipe(Effect.option)
-      if (tip._tag === "None") {
-        yield* done("transport", 502)
+      const tip = yield* Effect.result(GitRemote.ref(upstream, branch))
+      if (Result.isFailure(tip)) {
+        yield* done(lookupOutcome(tip.failure), 502)
         return HttpServerResponse.empty({ status: 502 })
       }
       if (service === "info-refs") {
         yield* done("ok", 200)
         return HttpServerResponse.text(
           packet("# service=git-upload-pack\n") + "0000" +
-            packet(`${tip.value} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/${branch}\n`) +
-            packet(`${tip.value} refs/heads/${branch}\n`) + "0000",
+            packet(`${tip.success} HEAD\0side-band-64k ofs-delta symref=HEAD:refs/heads/${branch}\n`) +
+            packet(`${tip.success} refs/heads/${branch}\n`) + "0000",
           { headers: { "content-type": "application/x-git-upload-pack-advertisement", "cache-control": "no-store" } }
         )
       }
@@ -233,7 +243,7 @@ export const uploadPack = (
         : request.stream
       const body = yield* readAtMost(decoded, 1024 * 1024).pipe(Effect.option)
       scopedBody = body._tag === "Some" && !body.value.truncated
-        ? negotiation(body.value.bytes, tip.value)
+        ? negotiation(body.value.bytes, tip.success)
         : undefined
       if (scopedBody === undefined) {
         yield* done("refused", 403)

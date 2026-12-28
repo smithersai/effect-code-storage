@@ -12,6 +12,8 @@ const read = (path: string) => readFileSync(`${root}${path}`, "utf8")
 const manifest = JSON.parse(read("package.json")) as {
   name: string
   version: string
+  engines: { node: string }
+  packageManager: string
   files: ReadonlyArray<string>
   peerDependencies: Record<string, string>
 }
@@ -72,6 +74,20 @@ describe("install path, skill and offline example", () => {
       expect(document).toContain("node tools/packed-consumer.mjs")
       expect(document).not.toMatch(/(?:npm|pnpm|yarn|bun) (?:install|add|i) @smthrs\/effect-code-storage/)
     }
+  })
+
+  test("both install guides use the package's Node minimum and pnpm pin", () => {
+    for (const document of [readme, skill]) {
+      expect(document).toContain(`Node ${manifest.engines.node.replace(/^>=/, "")} or later`)
+      expect(document).toContain(manifest.packageManager.replace("@", " "))
+    }
+  })
+
+  test("npm receives an explicit local tarball path in the release workflow", () => {
+    const workflow = read(".github/workflows/release.yml")
+    // A bare artifacts/name.tgz is a GitHub shorthand in npm, even when the file exists.
+    expect(workflow).toContain("archives=(./artifacts/smthrs-\"$PACKAGE\"-*.tgz)")
+    expect(workflow).toContain("npm publish \"${archives[0]}\" --access public --provenance")
   })
 
   test("the package ships the skill and the example", () => {

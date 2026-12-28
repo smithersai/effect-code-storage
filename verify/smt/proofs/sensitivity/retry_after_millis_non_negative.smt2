@@ -1,8 +1,8 @@
 ; retry_after_millis_non_negative (sensitivity)
 ;
 ; retryAfterMillis turns `Retry-After` into milliseconds from now: digits (so a non-negative
-; count of seconds) times 1000, or an HTTP date minus the clock, floored at 0.
-; Claim: the delay is never negative, so a retry schedule built on it never sleeps a
+; count of seconds) times 1000 if safe, or a parsed HTTP date minus the clock, floored at 0.
+; Claim: given a valid input, the returned delay is safe and nonnegative. The policy never gets a
 ; negative time, even for a date in the past.
 ;
 ; Modeled source (hashed in verify/smt/model_pins.json):
@@ -18,5 +18,8 @@
 (declare-const now Int)
 (define-fun result () Int (ite isDelta (* seconds 1000) (- at now)))
 (assert (>= seconds 0))
-(assert (not (>= result 0)))
+(assert (=> isDelta (<= (* seconds 1000) 9007199254740991)))
+(assert (>= now 0))
+(assert (<= at 8640000000000000))
+(assert (not (and (>= result 0) (<= result 9007199254740991))))
 (check-sat)

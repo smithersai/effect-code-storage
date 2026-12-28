@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- The proxy now distinguishes failed branch lookups from network outages in
+  request metrics and observations. Guests still receive an empty 502.
+- `readFile` now applies the byte limit to the decoded body when the server
+  compresses a file. Unencoded files keep their early size check.
+- Listing methods reject empty continuation tokens on nonterminal pages.
+  Malformed UTF-8 in successful JSON responses now yields `invalid_response`.
+- Malformed retry hints and unsafe delays now leave the retry policy in control.
+  HTTP dates are interpreted in UTC.
+
 - The README told readers to depend on registry version `0.1.0`, which npm
   answers with 404. It now documents the build, pack and install-by-path route
   that `tools/packed-consumer.mjs` runs.

@@ -8,11 +8,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
 import { expect, test } from "vitest"
-import { GitProxy } from "../src/index.ts"
+import { GitProxy, GitRemote } from "../src/index.ts"
 
 const execute = promisify(execFile)
 
-test("a real git clone then fetch negotiates gzip after 100 commits through a scoped proxy", async () => {
+test("native clone and gzip fetch agree with changing HEAD and v2 refs across a scoped proxy", async () => {
   const root = await mkdtemp(join(tmpdir(), "git-proxy-"))
   const repository = join(root, "remote")
   const guest = join(root, "guest")
@@ -56,7 +56,10 @@ test("a real git clone then fetch negotiates gzip after 100 commits through a sc
           })
           child.on("error", reject)
           child.on("close", (code) => code === 0 ? resolve(Buffer.concat(output)) : reject(new Error(errors)))
-          child.stdin.end(body)
+          // Advertisement reads no stdin and may already have exited. Even a zero-byte write can hit EPIPE.
+          child.stdin.on("error", reject)
+          if (discovery) child.stdin.end()
+          else child.stdin.end(body)
         })
         res.writeHead(200, {
           "content-type": `application/x-git-upload-pack-${discovery ? "advertisement" : "result"}`
@@ -91,15 +94,42 @@ test("a real git clone then fetch negotiates gzip after 100 commits through a sc
   try {
     await mkdir(repository)
     await git(repository, "init", "-q", "-b", "main")
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const upstream = { url: `${origin}/upstream/` }
+    const resolveTips = () =>
+      Effect.runPromise(
+        Effect.all({
+          advertised: GitRemote.head(upstream),
+          listed: GitRemote.ref(upstream, "main"),
+          projected: GitRemote.head(`${origin}/proxy`)
+        }).pipe(Effect.provide(FetchHttpClient.layer))
+      )
+    const missing = (branch: string) =>
+      Effect.runPromise(Effect.flip(GitRemote.ref(upstream, branch)).pipe(Effect.provide(FetchHttpClient.layer)))
+    const empty = await Effect.runPromise(
+      Effect.flip(GitRemote.head(upstream)).pipe(Effect.provide(FetchHttpClient.layer))
+    )
+    expect(empty).toMatchObject({ code: "empty", status: 200 })
+    expect(await missing("main")).toMatchObject({ code: "ref_not_found", status: 200 })
     for (let index = 0; index < 100; index++) {
       await git(repository, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", `commit ${index}`)
     }
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    // The real v2 server returns main for these shorter prefixes. Only an exact match may resolve.
+    for (const branch of ["m", "ma", "mai", "main-old", "main/next", "雪"]) {
+      expect(await missing(branch)).toMatchObject({ code: "ref_not_found", status: 200 })
+    }
+    const before = await resolveTips()
     await git(root, "clone", "-q", `${origin}/proxy`, guest)
+    const original = await git(guest, "rev-parse", "HEAD")
+    const head = { sha: original, branch: "main" }
+    expect(before).toEqual({ advertised: head, listed: original, projected: head })
     expect(await git(guest, "rev-list", "--count", "HEAD")).toBe("100")
     await git(repository, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-q", "-m", "new upstream commit")
     const tip = await git(repository, "rev-parse", "HEAD")
+    expect(tip).not.toBe(original)
+    const updated = { sha: tip, branch: "main" }
+    expect(await resolveTips()).toEqual({ advertised: updated, listed: tip, projected: updated })
     await git(guest, "fetch", "origin")
     expect(await git(guest, "rev-parse", "origin/main")).toBe(tip)
     expect(await git(guest, "rev-list", "--count", "origin/main")).toBe("101")

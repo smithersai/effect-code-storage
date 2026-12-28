@@ -356,6 +356,25 @@ describe("model-based fuzz: the properties the proofs state, on the production c
           expect(`${next} ${outcome}`).toBe(`${next} ${expected}`)
           outcomes[outcome]++
 
+          // The scripted 2xx bodies contain no branch list. All lookup failures keep
+          // the same guest status while recording exactly one bounded outcome.
+          const labels: string[] = []
+          const reply = yield* GitProxy.uploadPack(
+            HttpServerRequest.fromWeb(new Request("https://guest.test/r/info/refs?service=git-upload-pack")),
+            upstream,
+            "main",
+            { onResponse: (observation) => labels.push(observation.outcome) }
+          )
+          expect(reply.status).toBe(502)
+          const label = expected === "success" ?
+            "invalid_response"
+            : expected === "redirect" ?
+            "redirect"
+            : next < 500
+            ? "4xx"
+            : "5xx"
+          expect(labels).toEqual([label])
+
           for (
             const read of [Effect.asVoid(GitRemote.head(upstream)), Effect.asVoid(GitRemote.ref(upstream, "main"))]
           ) {
@@ -371,7 +390,7 @@ describe("model-based fuzz: the properties the proofs state, on the production c
             outcomes[gate]++
           }
         }
-      }).pipe(Effect.provide(layer))
+      }).pipe(Effect.provide(layer), Effect.provide(Logger.layer([])))
     )
     expect(outcomes).toEqual({ redirect: 101, failure: 200, success: 100, notFound: 6, unavailable: 596, read: 200 })
   })
@@ -428,5 +447,94 @@ describe("model-based fuzz: the properties the proofs state, on the production c
     )
     expect(passed).toBeGreaterThan(cases / 20)
     expect(refused).toBeGreaterThan(cases / 20)
+  })
+})
+
+describe("decoded HTTP response invariants", () => {
+  it("a coded response fits exactly when its decoded stream fits, regardless of wire length", async () => {
+    const rng = makeRng(baseSeed ^ 0x1201)
+    let body = new Uint8Array(0)
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(body, {
+        headers: { "content-encoding": rng.pick(["gzip", "br", "deflate"]), "content-length": String(rng.int(0, 512)) }
+      })
+    const layer = CodeStorage.CodeStorage.layer({ org: "acme", key: Redacted.make(pem) }).pipe(
+      Layer.provide(httpClient(fetch))
+    )
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const client = yield* CodeStorage.CodeStorage
+        for (let index = 0; index < cases; index++) {
+          const size = rng.int(0, 256)
+          body = new Uint8Array(size).fill(rng.int(0, 255))
+          const maxBytes = Math.max(0, size + rng.int(-2, 2))
+          const result = yield* Effect.result(client.readFile("r", { path: "f", maxBytes }))
+          if (Result.isSuccess(result)) {
+            expect(size).toBeLessThanOrEqual(maxBytes)
+            expect(result.success.bytes).toEqual(body)
+          } else {
+            expect(size).toBeGreaterThan(maxBytes)
+            expect(result.failure.code).toBe("too_large")
+            expect(result.failure.size).toBeUndefined()
+          }
+        }
+      }).pipe(Effect.provide(layer))
+    )
+  })
+
+  it("a continuation needs a nonempty token and preserves its exact text", async () => {
+    const rng = makeRng(baseSeed ^ 0x1202)
+    let more = true
+    let token: string | undefined
+    const fetch: typeof globalThis.fetch = async () => Response.json({ tags: [], has_more: more, next_cursor: token })
+    const layer = CodeStorage.CodeStorage.layer({ org: "acme", key: Redacted.make(pem) }).pipe(
+      Layer.provide(httpClient(fetch))
+    )
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const client = yield* CodeStorage.CodeStorage
+        for (let index = 0; index < cases; index++) {
+          more = rng.chance(2)
+          token = rng.pick([undefined, "", " ", "�", "📚" + rng.next(), "=%" + rng.next()])
+          const result = yield* Effect.result(client.listTags("r"))
+          if (Result.isSuccess(result)) {
+            expect(!more || Boolean(token)).toBe(true)
+            expect(result.success.nextCursor).toBe(more ? token : undefined)
+          } else {
+            expect(more && !token).toBe(true)
+            expect(result.failure.code).toBe("invalid_response")
+          }
+        }
+      }).pipe(Effect.provide(layer))
+    )
+  })
+
+  it("retry hints round-trip on the wire and invalid numeric forms leave the delay unset", async () => {
+    const rng = makeRng(baseSeed ^ 0x1203)
+    let hint = ""
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(null, { status: 429, headers: { "retry-after": hint } })
+    const layer = CodeStorage.CodeStorage.layer({ org: "acme", key: Redacted.make(pem) }).pipe(
+      Layer.provide(httpClient(fetch))
+    )
+    await Effect.runPromise(
+      Effect.gen(function*() {
+        const client = yield* CodeStorage.CodeStorage
+        for (let index = 0; index < cases; index++) {
+          const seconds = rng.next()
+          const at = Date.UTC(rng.int(1970, 2099), rng.int(0, 11), rng.int(1, 28), rng.int(0, 23))
+          const date = new Date(at).toUTCString()
+          hint = rng.pick([date, String(seconds), "-" + seconds, seconds + ".5", seconds + "e2"])
+          const before = Date.now()
+          const error = yield* Effect.flip(client.listFiles("r"))
+          if (hint === date) {
+            expect(error.retryAfterMillis).toBeGreaterThanOrEqual(Math.max(0, at - Date.now()))
+            expect(error.retryAfterMillis).toBeLessThanOrEqual(Math.max(0, at - before))
+          } else {
+            expect(error.retryAfterMillis).toBe(hint === String(seconds) ? seconds * 1000 : undefined)
+          }
+        }
+      }).pipe(Effect.provide(layer))
+    )
   })
 })

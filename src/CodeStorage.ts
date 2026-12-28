@@ -43,10 +43,12 @@ import * as Metric from "effect/Metric"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import type * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
 import type * as GitRemote from "./GitRemote.ts"
 import { isReadLimit, readAtMost } from "./internal/bounded.ts"
 import { isRedirect, withoutRedirects } from "./internal/redirects.ts"
+import { execute, openStream, ownBody } from "./internal/responseScope.ts"
 import * as Token from "./internal/token.ts"
 
 /**
@@ -618,9 +620,14 @@ export interface Client {
   readonly pullUpstream: (repo: string) => Effect.Effect<void, CodeStorageError>
   readonly listFiles: (repo: string, options?: ListFilesOptions) => Effect.Effect<FilesPage, CodeStorageError>
   readonly readFile: (repo: string, options: ReadFileOptions) => Effect.Effect<FileContents, CodeStorageError>
-  /** Stream original bytes without buffering a preview. The consumer owns cancellation and its byte budget. */
+  /**
+   * Stream original bytes without buffering a preview. Consume once or run
+   * `release` if the bytes are unnecessary. The consumer controls its byte budget.
+   */
   readonly streamFile: (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => Effect.Effect<{
     readonly stream: Stream.Stream<Uint8Array, CodeStorageError>
+    /** Cancel an unopened body. Repeated calls and calls after consumption starts are harmless. */
+    readonly release: Effect.Effect<void>
     readonly blobSha: string | undefined
   }, CodeStorageError>
   readonly listCommits: (repo: string, options?: ListCommitsOptions) => Effect.Effect<CommitsPage, CodeStorageError>
@@ -760,14 +767,47 @@ const problemCode = (text: string): string | undefined =>
     onSome: ({ code }) => (/^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : undefined)
   })
 
-/** `Retry-After` as milliseconds from now: delta-seconds or an HTTP date. */
-const retryAfterMillis = (value: string | undefined, now: number): number | undefined => {
-  if (value === undefined) return undefined
-  if (/^\d+$/.test(value.trim())) return Number(value.trim()) * 1000
-  const at = Date.parse(value)
-  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+/** Parse the three HTTP date forms in UTC. Date.parse alone also accepts inputs like "-1" as dates. */
+const httpDate = (text: string, now: number): number | undefined => {
+  const parts = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d\d) ([A-Z][a-z]{2}) (\d{4}) (\d\d:\d\d:\d\d) GMT$/.exec(text)
+    ?? /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d\d)-([A-Z][a-z]{2})-(\d\d) (\d\d:\d\d:\d\d) GMT$/
+      .exec(text)
+  const legacy = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) ( [1-9]|\d\d) (\d\d:\d\d:\d\d) (\d{4})$/.exec(text)
+  if (parts === null && legacy === null) return undefined
+  const [, weekday, day, month, year, time] = parts ?? ["", legacy![1], legacy![3], legacy![2], legacy![5], legacy![4]]
+  const index = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].indexOf(month!)
+  const hour = Number(time!.slice(0, 2))
+  const minute = Number(time!.slice(3, 5))
+  const second = Number(time!.slice(6))
+  if (index < 0 || hour > 23 || minute > 59 || second > 60) return undefined
+  const stamp = new Date(0)
+  let fullYear = Number(year)
+  if (year!.length === 2) {
+    // RFC 9110 §5.6.7 resolves obsolete two-digit years against a moving 50-year horizon.
+    const limit = new Date(now)
+    limit.setUTCFullYear(limit.getUTCFullYear() + 50)
+    fullYear += Math.floor(limit.getUTCFullYear() / 100) * 100
+    if (Date.UTC(fullYear, index, Number(day), hour, minute, second) > limit.getTime()) fullYear -= 100
+  }
+  stamp.setUTCFullYear(fullYear, index, Number(day))
+  if (stamp.getUTCMonth() !== index) return undefined
+  if (stamp.toUTCString().slice(0, 3) !== weekday!.slice(0, 3)) return undefined
+  return stamp.setUTCHours(hour, minute, second)
 }
 
+/** Ignore malformed or unrepresentable delays so callers can apply their normal backoff. */
+const retryAfterMillis = (value: string | undefined, now: number): number | undefined => {
+  if (value === undefined) return undefined
+  const text = value.trim()
+  if (/^\d+$/.test(text)) {
+    const millis = Number(text) * 1000
+    return Number.isSafeInteger(millis) ? millis : undefined
+  }
+  const at = httpDate(text, now)
+  return at === undefined ? undefined : Math.max(0, at - now)
+}
+
+const jsonDecoder = new TextDecoder("utf-8", { fatal: true })
 const decoder = new TextDecoder()
 
 /**
@@ -905,7 +945,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           issuedAt: Math.floor(now / 1000),
           ttlSeconds: tokenTtlSeconds
         })
-        const response = yield* client.execute(HttpClientRequest.bearerToken(request, Redacted.make(token))).pipe(
+        const response = yield* execute(client, HttpClientRequest.bearerToken(request, Redacted.make(token))).pipe(
           withoutRedirects,
           Effect.mapError(() => new CodeStorageError({ operation, code: "transport" }))
         )
@@ -932,7 +972,8 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
         Effect.flatMap(({ bytes, truncated }) =>
           truncated ?
             Effect.fail(new CodeStorageError({ operation, code: cap.code, status: response.status })) :
-            Schema.decodeUnknownEffect(schema)(decoder.decode(bytes)).pipe(
+            Effect.try(() => jsonDecoder.decode(bytes)).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(schema)),
               Effect.map((body) => ({ body, bytesRead: bytes.length })),
               Effect.mapError(() =>
                 new CodeStorageError({ operation, code: "invalid_response", status: response.status })
@@ -948,7 +989,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
     ) =>
       !page.has_more ?
         Effect.succeed(undefined) :
-        page.next_cursor === undefined ?
+        page.next_cursor === undefined || page.next_cursor.length === 0 ?
         Effect.fail(new CodeStorageError({ operation, code: "invalid_response", status })) :
         Effect.succeed(page.next_cursor)
 
@@ -956,10 +997,11 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
      * One span and one count per call; the span names only the repository. A malformed repository name fails
      * `invalid_argument` here, before a token is signed or a request sent.
      */
-    const observe = <A>(operation: Operation, repo: string, effect: Effect.Effect<A, CodeStorageError>) =>
+    const observe = <A>(operation: Operation, repo: string, effect: Effect.Effect<A, CodeStorageError, Scope.Scope>) =>
       Effect.suspend(() =>
         validRepo(repo) ? effect : Effect.fail(new CodeStorageError({ operation, code: "invalid_argument" }))
       ).pipe(
+        Effect.scoped,
         Effect.onExit((exit) =>
           Metric.update(
             Metric.withAttributes(requests, {
@@ -982,6 +1024,22 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
       Object.fromEntries(
         Object.entries(entries).flatMap(([name, value]) => (value === undefined ? [] : [[name, String(value)]]))
       )
+
+    /** The default namespace sends false. Only an omitted namespace leaves the query parameter out. */
+    const ephemeralParam = (namespace: RefNamespace | undefined) =>
+      namespace === undefined ? undefined : namespace === "ephemeral"
+
+    /** Both readers call this inside their effect, after validating the repository and any byte budget. */
+    const getFile = (repo: string, options: Omit<ReadFileOptions, "maxBytes">) => {
+      const request = HttpClientRequest.get(url(repo, "/file")).pipe(
+        HttpClientRequest.setUrlParams(params({
+          path: options.path,
+          ref: options.ref,
+          ephemeral: ephemeralParam(options.namespace)
+        }))
+      )
+      return send("readFile", repo, ["git:read"], request)
+    }
 
     const gitBase = (credentials.gitUrl ?? `https://${credentials.org}.code.storage`).replace(/\/+$/, "")
 
@@ -1081,7 +1139,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             const request = HttpClientRequest.get(url(repo, "/files")).pipe(
               HttpClientRequest.setUrlParams(params({
                 ref: options.ref,
-                ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                ephemeral: ephemeralParam(options.namespace),
                 path: options.path,
                 recursive: options.recursive,
                 cursor: options.cursor,
@@ -1108,17 +1166,14 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             if (!isReadLimit(options.maxBytes)) {
               return yield* new CodeStorageError({ operation: "readFile", code: "invalid_argument" })
             }
-            const request = HttpClientRequest.get(url(repo, "/file")).pipe(
-              HttpClientRequest.setUrlParams(
-                params({
-                  path: options.path,
-                  ref: options.ref,
-                  ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
-                })
-              )
-            )
-            const response = yield* send("readFile", repo, ["git:read"], request)
-            const declared = Number(response.headers["content-length"] ?? Number.NaN)
+            const response = yield* getFile(repo, options)
+            // Fetch may decode the body while retaining the wire length. Only identity
+            // lengths describe file bytes. In every case the stream enforces maxBytes.
+            const encoding = response.headers["content-encoding"]?.trim().toLowerCase()
+            const length = response.headers["content-length"] ?? ""
+            const declared = (encoding === undefined || encoding === "identity") && /^\d+$/.test(length) ?
+              Number(length) :
+              Number.NaN
             if (declared > options.maxBytes) {
               return yield* new CodeStorageError({
                 operation: "readFile",
@@ -1144,22 +1199,18 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
           "readFile",
           repo,
           Effect.gen(function*() {
-            const request = HttpClientRequest.get(url(repo, "/file")).pipe(HttpClientRequest.setUrlParams(params({
-              path: options.path,
-              ref: options.ref,
-              ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
-            })))
-            const response = yield* send("readFile", repo, ["git:read"], request)
+            const response = yield* openStream(getFile(repo, options))
+            const closed = () =>
+              new CodeStorageError({ operation: "readFile", code: "transport", status: response.status })
+            const stream = response.stream.pipe(
+              Stream.tap((chunk) =>
+                Metric.update(Metric.withAttributes(bytesRead, { operation: "readFile" }), chunk.length)
+              ),
+              Stream.mapError(closed)
+            )
             return {
               blobSha: response.headers["x-blob-sha"],
-              stream: response.stream.pipe(
-                Stream.tap((chunk) =>
-                  Metric.update(Metric.withAttributes(bytesRead, { operation: "readFile" }), chunk.length)
-                ),
-                Stream.mapError(() =>
-                  new CodeStorageError({ operation: "readFile", code: "transport", status: response.status })
-                )
-              )
+              ...ownBody(stream, response.release, closed)
             }
           })
         ),
@@ -1172,7 +1223,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
             const request = HttpClientRequest.get(url(repo, "/commits")).pipe(
               HttpClientRequest.setUrlParams(params({
                 ref: options.ref,
-                ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral",
+                ephemeral: ephemeralParam(options.namespace),
                 path: options.path,
                 cursor: options.cursor,
                 limit: options.limit
@@ -1205,7 +1256,7 @@ const make = (credentials: Credentials): Effect.Effect<Client, CodeStorageError,
                 params({
                   cursor: options.cursor,
                   limit: options.limit,
-                  ephemeral: options.namespace === undefined ? undefined : options.namespace === "ephemeral"
+                  ephemeral: ephemeralParam(options.namespace)
                 })
               )
             )

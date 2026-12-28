@@ -23,7 +23,8 @@ The package ships ESM and CommonJS builds, imports no Node built-in, and takes i
 ## Install
 
 Version 0.1.0 is not on the npm registry: `https://registry.npmjs.org/@smthrs%2feffect-code-storage` answers 404.
-Do not add a registry version to a manifest. Build the tarball from a checkout (Node 26.4 or later, pnpm 11):
+Do not add a registry version to a manifest. Build the tarball from a checkout with Node 26.15.1 or later
+and pnpm 12.30.1.
 
 ```sh
 pnpm install --frozen-lockfile

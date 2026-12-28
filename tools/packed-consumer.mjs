@@ -42,6 +42,8 @@ try {
     const load = mode === "module" ? "(s) => import(s)" : "(s) => require(s)"
     run(process.execPath, ["--input-type=" + mode, "-e", "const load = " + load + "; (async () => {" + checks + "})().catch(e => { console.error(e); process.exitCode = 1 })"], consumer)
   }
+  copyFileSync(join(root, "tools/consumer-http.mjs"), join(consumer, "consumer-http.mjs"))
+  run(process.execPath, ["--test", "consumer-http.mjs"], consumer)
   // The documented offline example, run against the tarball as a consumer would: no network, account or key.
   // `.mts` because this consumer's manifest declares no module type.
   copyFileSync(join(root, "examples", "offline-head.ts"), join(consumer, "offline-head.mts"))

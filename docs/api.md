@@ -282,12 +282,16 @@ interface Diff {
 - `listFiles` sends only the options given. Code Storage's `limit` defaults to
   1,000 and allows up to 5,000. `paths` lists blobs only; `entries` also has
   trees, symlinks and submodules, with `type` and git's six-digit `mode`.
-- A `readFile` whose declared size is over `maxBytes` fails `too_large` with
-  `size` and its body is not read. An undeclared body that passes the cap
-  fails `too_large` without `size`, read no further than the cap.
 - A `readDiff` answer over `maxBytes` (default 8 MiB of JSON) fails `too_large`,
   never a partial diff: narrow it with `paths` or raise the cap. `omitted` lists
   changes Code Storage sent no patch for, by size or file type.
+- A page that promises more results must include a nonempty `next_cursor`. Pass
+  its value back unchanged. Invalid UTF-8 in a JSON result fails with `invalid_response`.
+- `readFile` enforces `maxBytes` on the bytes the HTTP client delivers. When the
+  server uses compression, the advertised length counts wire bytes and cannot
+  tell us the decoded file size. An oversized identity response with a known
+  length fails early with `too_large` and `size`. Otherwise the bounded reader
+  rejects oversized output without reporting a size.
 - `bytesRead` is the size of a page's answer in bytes; a file's is
   `bytes.length`. Code Storage bills outbound transfer and reports no usage
   through its API, so a host that keeps a spend budget adds these up itself.
@@ -332,7 +336,9 @@ const isTransient: (error: CodeStorageError) => boolean
     - `invalid_key`.
 - **`retryAfterMillis`** is the server's `Retry-After` in milliseconds, from
   delta-seconds or an HTTP date. `@smthrs/flow`'s `RetryPolicy` reads this
-  field and waits it instead of its own backoff.
+  field and waits it instead of its own backoff. Invalid [HTTP dates](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7)
+  and delta-seconds that cannot produce a safe integer millisecond count leave
+  the field unset. A valid past date yields zero.
 - **`unknownCode`** is the undocumented code that `code` replaced, kept for
   diagnosis. Branch on `code`, never on `unknownCode`.
 - **`message`** is `Code Storage <operation> failed: <code> (<status>)`, or
@@ -527,7 +533,10 @@ const requests: Metric.Counter<number>
 `upload-pack` or `refused`) and `outcome` (`ok`, `refused`, the upstream's
 status class such as `4xx`, `transport`, `redirect` for a 3xx it refused to
 follow, or `broken` for an answer that broke off), counted once the answer's
-body has ended. The count and the log line run with the request's services,
+body has ended. A failed scoped branch lookup returns an empty 502. Its
+observation distinguishes no reply (`transport`), an interrupted reply
+(`broken`), a refused redirect, the upstream error class or a fixed lookup
+code such as `ref_not_found` or `invalid_response`. The count and the log line run with the request's services,
 whichever services the server streams the body with. Each request is also one span,
 `GitProxy.uploadPack`, annotated with `git.proxy.service` and
 `http.response.status_code` before the headers are returned. The span ends at

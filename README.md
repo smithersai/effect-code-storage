@@ -12,11 +12,20 @@ for one repository and one scope. Failures are typed, bodies are bounded, and
 nothing the server says in free text reaches your errors or telemetry.
 `GitRemote.head` reads any git remote's default branch and commit over smart
 HTTP with no credential, which is what you need to know before you import.
+`GitProxy.classify` identifies read-only Git requests locally.
+`GitProxy.uploadPack` handles them for a client cloning from an upstream remote.
 
 It uses Effect's `HttpClient` and imports no Node built-in, so it runs in a
 browser, a Worker, Node and Bun.
 
 **Documentation:** [`docs/`](docs/README.md) · **Contributor & Agent Guide:** [`AGENTS.md`](AGENTS.md)
+
+## Streaming a file
+
+`streamFile` returns `{ stream, blobSha, release }`. Read the stream once and
+set your own byte limit. If you only needed the metadata, run `yield* file.release`
+to close the unopened response. Releasing it again is safe. After the first
+pull, stream finalization handles interruption, early stop and completion.
 
 ## Install
 
@@ -24,10 +33,10 @@ Version 0.1.0 is not on the npm registry yet:
 `https://registry.npmjs.org/@smthrs%2feffect-code-storage` answers 404, so a
 registry version in a manifest fails to install. Until the
 [release workflow](#release) runs, build the tarball from this repository and
-install it by path. You need Node 26.4 or later and pnpm 11.
+install it by path. Use Node 26.15.1 or later and pnpm 12.30.1.
 
 ```sh
-git clone https://github.com/smithersai/effect-code-storage.git
+jj git clone https://github.com/smithersai/effect-code-storage.git
 cd effect-code-storage
 pnpm install --frozen-lockfile
 pnpm build
@@ -52,6 +61,20 @@ dependency:
   }
 }
 ```
+
+### Check a local change
+
+From the repository root after installing dependencies, exercise the source directly.
+
+```sh
+pnpm exec vitest run --no-coverage test/Bounded.test.ts test/Skill.test.ts
+node examples/offline-head.ts
+```
+
+The focused tests cover packet boundaries and the documented install path.
+The example should print the same `main` branch and commit shown below.
+Before sharing a build, rerun `pnpm build` and `node tools/packed-consumer.mjs`
+to check both module formats from a freshly packed tarball.
 
 ### Try it offline
 
@@ -111,17 +134,17 @@ Effect.runPromise(program.pipe(Effect.provide(layer)))
 
 ## Verification, Testing, Safety Audit & Benchmarks
 
-Every number below is the output of the command beside it (the benchmark latencies vary from run to run), from one run on 2026-12-06 in a 4-vCPU Cloudflare container (Node 26.5.0, Lean 4.35.0, Z3 4.8.12), except the tests and safety audit rows, which are from a run on 2026-12-25 (Node 26.15.1).
+Every number below is the output of the command beside it (the benchmark latencies vary from run to run), from one run on 2026-12-06 in a 4-vCPU Cloudflare container (Node 26.5.0, Lean 4.35.0, Z3 4.8.12), except the tests and safety audit rows, which are from a run on 2026-12-28 (Node 26.15.1).
 
 | Pillar              | Command                                        | Result                                                                                                                                                                                                                                                                                 |
 | ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Typecheck and lint  | `pnpm check && pnpm circular && pnpm lint`     | Viblang typecheck, acyclic module graph, ESLint with `--max-warnings=0`, `dprint` formatting                                                                                                                                                                                           |
-| Tests and coverage  | `pnpm test`                                    | 530 tests pass, 1 skipped (the live round trip, which needs credentials); 100% branch, function, line and statement coverage on `src/`                                                                                                                                                 |
-| Lean 4 proofs       | `pnpm formal`                                  | 96 theorems in 10 modules ([`formal/CodeStorageFormal/`](formal/CodeStorageFormal/)); `#audit_proof` checks all 91 public theorems for standard axioms only; 0 `sorry`, 0 custom axioms, 0 warnings                                                                                    |
+| Tests and coverage  | `pnpm test`                                    | 749 tests pass, 1 skipped (the live round trip, which needs credentials); 100% branch, function, line and statement coverage on `src/`                                                                                                                                                 |
+| Lean 4 proofs       | `pnpm formal`                                  | 104 theorems in 10 modules ([`formal/CodeStorageFormal/`](formal/CodeStorageFormal/)); `#audit_proof` checks all 99 public theorems for standard axioms only; 0 `sorry`, 0 custom axioms, 0 warnings                                                                                   |
 | SMT-LIB2 proofs     | `pnpm verify:smt`                              | 18 theorems, 54 Z3 queries as expected (18 `unsat` proofs, 18 `sat` vacuity checks, 18 `sat` sensitivity checks); 22 source pins in [`model_pins.json`](verify/smt/model_pins.json); `--self-test` proves the drift guard fails closed on 5 pin-file mutations and 22 source mutations |
-| Differential oracle | `pnpm verify:differential`                     | 12,401 seeded vectors over 7 targets, 0 mismatches between the TypeScript implementation and the Lean models ([`tools/lean-differential.ts`](tools/lean-differential.ts))                                                                                                              |
+| Differential oracle | `pnpm verify:differential`                     | 12,415 seeded vectors over 7 targets, 0 mismatches between the TypeScript implementation and the Lean models ([`tools/lean-differential.ts`](tools/lean-differential.ts))                                                                                                              |
 | Fuzzing             | `pnpm test:fuzz`                               | 17 properties in 4 suites pass at 1,500 cases per seeded property: adversarial names and wire data, and model-based checks of what the proofs state ([`test/ModelBased.fuzz.test.ts`](test/ModelBased.fuzz.test.ts))                                                                   |
-| Safety audit        | `pnpm verify:safety`                           | [`SAFETY.md`](SAFETY.md): 51 scopes and 151 trust-boundary operations in 8 files, 0 drift; 32 scopes backed by a formal proof; 2 defects found and fixed                                                                                                                               |
+| Safety audit        | `pnpm verify:safety`                           | [`SAFETY.md`](SAFETY.md): 56 scopes and 160 trust-boundary operations in 9 files, 0 drift; 33 scopes backed by a formal proof; 2 defects found and fixed                                                                                                                               |
 | Benchmarks          | `pnpm bench`                                   | Parity gate: 8,888 checks against independent references, 0 mismatches; then the table below                                                                                                                                                                                           |
 | Continuous metrics  | `npx uphill`                                   | Formal Verification 93, Safety Audit 98, Tests & Fuzzing 95, Footprint 91, Documentation 100 ([`.agents/uphill/`](.agents/uphill/uphill.yaml))                                                                                                                                         |
 | Packed consumer     | `pnpm build && node tools/packed-consumer.mjs` | Packed ESM and CJS entry points and type declarations load in a clean consumer, and the offline example runs against the tarball                                                                                                                                                       |
@@ -163,3 +186,25 @@ See [retiring a repository](docs/README.md#retiring-a-repository) for the contra
 ## Release
 
 The manual [release workflow](.github/workflows/release.yml) verifies the source, installs the packed output in a clean consumer, and publishes that same tarball. Configure the npm GitHub Actions trusted publisher for this repository with workflow filename `release.yml` and environment `npm-publish`.
+
+## Shared lifecycle code
+
+[Smithers SDK](https://github.com/smithersai/smithers/tree/00e4e7a05958921c59b8425434b745b26abf4895/packages/effect-code-storage) maintains the
+Code Storage response scopes and stream ownership tests. This package pins those files locally so
+tests and builds work offline. `pnpm check:lifecycle` verifies their bytes against
+[`tools/sdk-lifecycle.sha256`](tools/sdk-lifecycle.sha256).
+
+To update, land the source and fixture changes in Smithers first. Copy every
+listed file from the same SDK revision, relative to the linked directory.
+Update both revision links, regenerate the checksums and run `pnpm check` and
+`pnpm test`. Keep client-specific behavior outside the pinned files.
+
+## Checking the documented behavior
+
+The delete tests use a local HTTP server. They check that a lost response counts as one transport failure
+with no automatic retry. If reading an error body fails, the original HTTP status is preserved.
+
+After installing dependencies, run `pnpm test` from the repository root.
+
+See [DeleteRepo.test.ts](test/DeleteRepo.test.ts).
+Update this page in the same change as a [linked test](.smithers/doc-tests.json).

@@ -33,7 +33,8 @@ const proxy = async (
       }
     }),
   upstream: typeof UPSTREAM | { readonly url: string } = UPSTREAM,
-  branch?: string
+  branch?: string,
+  options?: GitProxy.UploadPackOptions
 ) => {
   const seen: Array<Seen> = []
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -53,7 +54,7 @@ const proxy = async (
   const { response, context } = await Effect.runPromise(
     recorded.provide(
       Effect.all({
-        response: GitProxy.uploadPack(HttpServerRequest.fromWeb(request), upstream, branch),
+        response: GitProxy.uploadPack(HttpServerRequest.fromWeb(request), upstream, branch, options),
         context: Effect.context<never>()
       }).pipe(Effect.provide(httpClient(fetch)))
     )
@@ -716,4 +717,50 @@ test("concurrent scoped and unscoped proxy requests stay isolated across respons
   expect(unscopedRes.status).toBe(200)
   expect(refusedRes.status).toBe(403)
   expect(observations).toHaveLength(3)
+})
+
+// A failed branch lookup still produces a bodyless 502. The metric records why.
+describe("scoped lookup observations", () => {
+  const result = { "content-type": "application/x-git-upload-pack-result" }
+  const scenarios = [
+    ["not found", () => new Response(null, { status: 404 }), "4xx"],
+    ["busy", () => new Response(null, { status: 429 }), "4xx"],
+    ["unavailable", () => new Response(null, { status: 503 }), "5xx"],
+    ["redirected", () => new Response(null, { status: 302 }), "redirect"],
+    ["opaque redirect", () => Response.error(), "redirect"],
+    ["invalid result", () => new Response("not a ref list"), "invalid_response"],
+    ["no matching ref", () => new Response("0000", { headers: result }), "ref_not_found"],
+    ["interrupted body", () => new Response(brokenBody("000"), { headers: result }), "broken"],
+    ["no answer", () => "throw" as const, "transport"]
+  ] as const
+
+  test.each(scenarios)("observes %s once without changing the guest response", async (_, answer, outcome) => {
+    const observations: GitProxy.Observation[] = []
+    const request = new Request(`${GUEST}/info/refs?service=git-upload-pack`)
+    const { response, body, recorded } = await proxy(request, answer, UPSTREAM, "conversation", {
+      onResponse: (observation) => observations.push(observation)
+    })
+    expect(response.status).toBe(502)
+    expect(body).toBe("")
+    expect(observations).toEqual([{ service: "info-refs", source: "proxy", status: 502, outcome }])
+    expect(recorded.count(GitProxy.requests, { service: "info-refs", outcome })).toBe(1)
+  })
+
+  test("upload-pack records the failed lookup before any pack request", async () => {
+    const observations: GitProxy.Observation[] = []
+    const request = new Request(`${GUEST}/git-upload-pack`, { method: "POST", body: "0000" })
+    const { response, seen, recorded } = await proxy(
+      request,
+      () => new Response(null, { status: 503 }),
+      UPSTREAM,
+      "conversation",
+      {
+        onResponse: (observation) => observations.push(observation)
+      }
+    )
+    expect(seen).toHaveLength(1)
+    expect(response.status).toBe(502)
+    expect(observations).toEqual([{ service: "upload-pack", source: "proxy", status: 502, outcome: "5xx" }])
+    expect(recorded.count(GitProxy.requests, { service: "upload-pack", outcome: "5xx" })).toBe(1)
+  })
 })
