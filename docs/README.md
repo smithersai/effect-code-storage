@@ -168,10 +168,15 @@ From `https://code.storage/docs/llms.txt` and its pages, read 2026-10-19:
 - **Unknown codes.** New codes can be added; treat an unknown one as its
   status's generic code. The client does.
 
+From the published types of Code Storage's generated SDK, `@pierre/sdk` 0.1.3
+(`repos.diff.get`), read 2026-12-25: `readDiff` is `GET /api/repos/{repo}/diff`
+with `git:read`.
+
 ## Pages
 
 - [API reference](api.md)
 - [Stream an original file](guides/stream-file.md)
+- [Review a branch](guides/review-a-branch.md)
 
 ## Ref namespaces
 

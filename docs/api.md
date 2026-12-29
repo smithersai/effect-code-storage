@@ -41,6 +41,7 @@ interface Client {
   readonly listBranches: (repo: string, options?: ListBranchesOptions) => Effect.Effect<BranchesPage, CodeStorageError>
   readonly listTags: (repo: string, options?: ListRefsOptions) => Effect.Effect<TagsPage, CodeStorageError>
   readonly createBranch: (repo: string, options: CreateBranchOptions) => Effect.Effect<CreatedBranch, CodeStorageError>
+  readonly readDiff: (repo: string, options: ReadDiffOptions) => Effect.Effect<Diff, CodeStorageError>
   readonly gitRemote: (repo: string, namespace?: RefNamespace) => Effect.Effect<GitRemote.Upstream>
 }
 ```
@@ -87,6 +88,11 @@ interface Client {
   `ref_not_found`. `force: true` moves a branch that exists to `from` instead,
   fast-forward or not (the provider's `force`); moving it to where it is
   changes nothing.
+- `readDiff(repo, { ref, base })` reads what `ref` changed since it split from
+  `base`, as `git diff base...ref` does, through `GET /api/repos/<repo>/diff`
+  with a `git:read` token. Without `base` it reads `ref`'s own commit against
+  its parent. Whitespace changes may be missing unless `gitApply` is true. See
+  [review a branch](guides/review-a-branch.md).
 
 Every API operation rejects a malformed repository name with
 `invalid_argument` before it signs a token or sends HTTP: a name containing an
@@ -232,6 +238,41 @@ interface CreatedBranch {
   readonly branch: string
   readonly sha: string | undefined
 }
+
+interface ReadDiffOptions {
+  readonly ref: string
+  readonly namespace?: RefNamespace | undefined
+  readonly base?: string | undefined
+  readonly baseNamespace?: RefNamespace | undefined
+  readonly paths?: ReadonlyArray<string> | undefined
+  readonly gitApply?: boolean | undefined
+  readonly maxBytes?: number | undefined
+}
+interface ChangedFile {
+  readonly path: string
+  readonly oldPath: string | undefined
+  readonly state: string
+  readonly size: number
+}
+interface FileDiff extends ChangedFile {
+  readonly patch: string
+  readonly additions: number
+  readonly deletions: number
+}
+interface DiffStats {
+  readonly files: number
+  readonly additions: number
+  readonly deletions: number
+}
+interface Diff {
+  readonly sha: string
+  readonly baseSha: string | undefined
+  readonly mergeBaseSha: string | undefined
+  readonly stats: DiffStats
+  readonly files: ReadonlyArray<FileDiff>
+  readonly omitted: ReadonlyArray<ChangedFile>
+  readonly bytesRead: number
+}
 ```
 
 - A `ref` is a branch, a tag or a commit SHA, and defaults to the repository's
@@ -242,6 +283,16 @@ interface CreatedBranch {
 - `listFiles` sends only the options given. Code Storage's `limit` defaults to
   1,000 and allows up to 5,000. `paths` lists blobs only; `entries` also has
   trees, symlinks and submodules, with `type` and git's six-digit `mode`.
+- A `readDiff` answer over `maxBytes` (default 8 MiB of JSON) fails `too_large`,
+  never a partial diff: narrow it with `paths` or raise the cap. `omitted` lists
+  changes Code Storage sent no patch for, by size or file type. An empty `ref`
+  or `base`, or a `baseNamespace` without a `base`, fails `invalid_argument`.
+  With a `base`, an answer that doesn't name both the commit it resolved to and
+  the merge base fails `invalid_response`: it may be `ref`'s own commit alone.
+- Unless `gitApply` is true, Code Storage may leave whitespace changes out of the
+  patches, so a diff can miss a change that matters in Python or Makefiles.
+  `readDiff` doesn't return the provider's `is_eof`, whether a file ends with a
+  newline.
 - A page that promises more results must include a nonempty `next_cursor`. Pass
   its value back unchanged. Invalid UTF-8 in a JSON result fails with `invalid_response`.
 - `readFile` enforces `maxBytes` on the bytes the HTTP client delivers. When the
@@ -257,7 +308,7 @@ interface CreatedBranch {
 
 ```ts
 class CodeStorageError extends Schema.TaggedError<CodeStorageError>()("@smthrs/effect-code-storage/CodeStorageError", {
-  operation: "configure" | "createRepo" | "deleteRepo" | "pullUpstream" | "listFiles" | "readFile" | "listCommits" | "listBranches" | "listTags" | "createBranch",
+  operation: "configure" | "createRepo" | "deleteRepo" | "pullUpstream" | "listFiles" | "readFile" | "listCommits" | "listBranches" | "listTags" | "createBranch" | "readDiff",
   code: string,
   status?: number,
   retryAfterMillis?: number,
@@ -335,6 +386,7 @@ type Operation =
   | "listBranches"
   | "listTags"
   | "createBranch"
+  | "readDiff"
 ```
 
 ## `GitRemote`

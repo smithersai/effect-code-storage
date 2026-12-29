@@ -24,7 +24,8 @@ const calls = [
   ["streamFile", "readFile", (client, repo) => client.streamFile(repo, { path: "x" }).pipe(Effect.asVoid)],
   ["listCommits", "listCommits", (client, repo) => client.listCommits(repo).pipe(Effect.asVoid)],
   ["listBranches", "listBranches", (client, repo) => client.listBranches(repo).pipe(Effect.asVoid)],
-  ["listTags", "listTags", (client, repo) => client.listTags(repo).pipe(Effect.asVoid)]
+  ["listTags", "listTags", (client, repo) => client.listTags(repo).pipe(Effect.asVoid)],
+  ["readDiff", "readDiff", (client, repo) => client.readDiff(repo, { ref: "main" }).pipe(Effect.asVoid)]
 ] satisfies ReadonlyArray<
   readonly [
     string,
