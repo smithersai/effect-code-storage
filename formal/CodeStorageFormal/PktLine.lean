@@ -170,42 +170,99 @@ theorem parsePackets_short_header (fuel b0 b1 b2 b3 n : Nat) (rest : List Nat)
   have h1 : ¬ n = 0 := by omega
   simp only [parsePackets, hh, ite_eq_right h1, ite_eq_left h4]
 
+/-- On arbitrary input, extending the byte stream and the fuel can only append deliveries.
+    Once a malformed header is observed, even the entire result is fixed. -/
+theorem parsePackets_extend (fuel extra : Nat) (bytes tail : List Nat) :
+    (parsePackets fuel bytes).1 <+: (parsePackets (fuel + extra) (bytes ++ tail)).1 ∧
+    ((parsePackets fuel bytes).2 = true →
+      parsePackets (fuel + extra) (bytes ++ tail) = parsePackets fuel bytes) := by
+  induction fuel generalizing bytes with
+  | zero => simp [parsePackets]
+  | succ fuel ih =>
+    rw [Nat.succ_add]
+    match bytes with
+    | [] | [_] | [_, _] | [_, _, _] => simp [parsePackets]
+    | a :: b :: c :: d :: rest =>
+      simp only [List.cons_append]
+      cases hh : headerLength a b c d with
+      | none => simp [parsePackets_invalid_header _ _ _ _ _ _ hh]
+      | some n =>
+        by_cases hz : n = 0
+        · subst n
+          simp only [parsePackets_flush _ _ _ _ _ _ hh]
+          exact ⟨List.cons_prefix_cons.mpr ⟨rfl, (ih rest).1⟩, fun h => by rw [(ih rest).2 h]⟩
+        by_cases hs : n < 4
+        · simp [parsePackets_short_header _ _ _ _ _ _ _ hh (by omega) hs]
+        by_cases hl : rest.length < n - 4
+        · rw [parsePackets_incomplete_data _ _ _ _ _ _ _ hh (by omega) hl]
+          simp
+        have fitsRest : n - 4 ≤ rest.length := by omega
+        rw [parsePackets_data fuel _ _ _ _ _ _ hh (by omega) fitsRest,
+          parsePackets_data (fuel + extra) _ _ _ _ _ _ hh (by omega) (by rw [List.length_append]; omega),
+          List.take_append_of_le_length fitsRest, List.drop_append_of_le_length fitsRest]
+        have recResult := ih (rest.drop (n - 4))
+        exact ⟨List.cons_prefix_cons.mpr ⟨rfl, recResult.1⟩, fun h => by rw [recResult.2 h]⟩
+
+/-- A complete framed prefix consumes exactly one unit of fuel per packet. The remaining bytes
+    can be arbitrary, including an incomplete packet or a malformed header. -/
+theorem parsePackets_frame_append (ps : List (Option (List Nat))) (tail : List Nat) (fuel : Nat)
+    (hfit : ∀ p ∈ ps, fits p) :
+    parsePackets (fuel + ps.length) (frame ps ++ tail) =
+      (ps ++ (parsePackets fuel tail).1, (parsePackets fuel tail).2) := by
+  induction ps with
+  | nil => simp [frame]
+  | cons p ps ih =>
+    have rest := ih (fun q hq => hfit q (List.mem_cons_of_mem _ hq))
+    rw [List.length_cons, ← Nat.add_assoc, frame, List.append_assoc]
+    cases p with
+    | none =>
+      have hz : headerLength 0x30 0x30 0x30 0x30 = some 0 := by decide
+      simp only [frame1, List.cons_append, List.nil_append, parsePackets_flush _ _ _ _ _ _ hz, rest]
+    | some p =>
+      have hp : p.length + 4 < 65536 := hfit (some p) (List.mem_cons_self ..)
+      have hh := headerLength_encode (p.length + 4) hp
+      simp only [frame1, List.cons_append]
+      rw [parsePackets_data _ _ _ _ _ _ _ hh (by omega) (by rw [List.length_append]; omega),
+        Nat.add_sub_cancel, take_length_append, drop_length_append, rest]
+
 /-- Framing round trip: parsing the bytes of any packets that fit recovers exactly those packets,
     flushes included, with no invalid header. -/
-theorem parsePackets_frame : ∀ (ps : List (Option (List Nat))) (fuel : Nat),
-    (∀ p ∈ ps, fits p) → ps.length < fuel → parsePackets fuel (frame ps) = (ps, false)
-  | [], fuel, _, hlen => by
-    cases fuel with
-    | zero => cases hlen
-    | succ k => rfl
-  | none :: ps, fuel, hfit, hlen => by
-    cases fuel with
-    | zero => cases hlen
-    | succ k =>
-      have hlen' : ps.length < k := by
-        have := hlen
-        simp only [List.length_cons] at this
-        omega
-      have ih := parsePackets_frame ps k (fun p hp => hfit p (List.mem_cons_of_mem _ hp)) hlen'
-      have hz : headerLength 0x30 0x30 0x30 0x30 = some 0 := by decide
-      rw [show frame (none :: ps) = 0x30 :: 0x30 :: 0x30 :: 0x30 :: frame ps from rfl,
-        parsePackets_flush k _ _ _ _ _ hz, ih]
-  | some p :: ps, fuel, hfit, hlen => by
-    cases fuel with
-    | zero => cases hlen
-    | succ k =>
-      have hlen' : ps.length < k := by
-        have := hlen
-        simp only [List.length_cons] at this
-        omega
-      have hp : p.length + 4 < 65536 := hfit (some p) (List.mem_cons_self ..)
-      have ih := parsePackets_frame ps k (fun q hq => hfit q (List.mem_cons_of_mem _ hq)) hlen'
-      have hh := headerLength_encode (p.length + 4) hp
-      rw [show frame (some p :: ps) =
-          hx3 (p.length + 4) :: hx2 (p.length + 4) :: hx1 (p.length + 4) :: hx0 (p.length + 4) ::
-            (p ++ frame ps) from rfl,
-        parsePackets_data k _ _ _ _ _ _ hh (by omega) (by rw [List.length_append]; omega),
-        Nat.add_sub_cancel, take_length_append, drop_length_append, ih]
+theorem parsePackets_frame (ps : List (Option (List Nat))) (fuel : Nat)
+    (hfit : ∀ p ∈ ps, fits p) (hlen : ps.length < fuel) :
+    parsePackets fuel (frame ps) = (ps, false) := by
+  have h := parsePackets_frame_append ps [] (fuel - ps.length) hfit
+  rw [Nat.sub_add_cancel (Nat.le_of_lt hlen), List.append_nil] at h
+  have empty : parsePackets (fuel - ps.length) [] = ([], false) := by
+    cases fuel - ps.length <;> rfl
+  simpa [empty] using h
+
+/-- Cutting anywhere before the end of the next frame delivers precisely the complete prefix.
+    Even a cut inside the four-byte header is clean, regardless of the bytes after the frame. -/
+theorem parsePackets_frame_cut (ps : List (Option (List Nat))) (next : Option (List Nat))
+    (tail : List Nat) (fuel n : Nat) (hfit : ∀ p ∈ ps, fits p) (hn : fits next)
+    (hcut : n < (frame1 next).length) :
+    parsePackets (fuel + ps.length)
+      ((frame ps ++ (frame1 next ++ tail)).take ((frame ps).length + n)) = (ps, false) := by
+  rw [List.take_length_add_append, List.take_append_of_le_length (Nat.le_of_lt hcut),
+    parsePackets_frame_append ps _ _ hfit]
+  suffices h : parsePackets fuel ((frame1 next).take n) = ([], false) by simp [h]
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    cases next with
+    | none =>
+      match n with
+      | 0 | 1 | 2 | 3 => rfl
+      | k + 4 => simp [frame1] at hcut; omega
+    | some p =>
+      match n with
+      | 0 | 1 | 2 | 3 => rfl
+      | k + 4 =>
+        have hp : p.length + 4 < 65536 := hn
+        simp only [frame1, List.length_cons] at hcut
+        simp only [frame1, List.take_succ_cons]
+        exact parsePackets_incomplete_data fuel _ _ _ _ _ _ (headerLength_encode _ hp)
+          (by omega) (by rw [List.length_take]; omega)
 
 /-- Non-vacuity: `0009done\n` then a flush parses to one payload and one flush. -/
 theorem parsePackets_witness :

@@ -109,7 +109,10 @@ namespace CodeStorageFormal
   parsePackets_empty_data
   parsePackets_invalid_header
   parsePackets_short_header
+  parsePackets_extend
+  parsePackets_frame_append
   parsePackets_frame
+  parsePackets_frame_cut
   parsePackets_witness
   parsePackets_witness_uppercase
   take_all
